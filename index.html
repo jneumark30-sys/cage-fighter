@@ -1999,7 +1999,7 @@ const NET = {
     return true;
   },
   send() {
-    Online.send('in', { mid: this.mid, l: this.hist, ck: this.ck, f: this.F, a: this.adv == null ? null : Math.round(this.adv * 10) / 10 });
+    Online.sendSigned('in', { mid: this.mid, l: this.hist, ck: this.ck, f: this.F, a: this.adv == null ? null : Math.round(this.adv * 10) / 10 });
     this.ck = null; this.sendT = performance.now();
   },
   /** Run frame f (from the current state). false if it was a guess that would do something final: wait there. */
@@ -2068,7 +2068,7 @@ const NET = {
   onInput(m) {
     if (!this.active || m.mid !== this.mid) return;
     const other = this.inp[1 - this.me];
-    for (const [f, r] of m.l) if (f >= this.K && !other.has(f)) other.set(f, r);
+    for (const [f, r] of m.l) if (f >= this.K && f < this.K + 600 && !other.has(f)) other.set(f, r);
     if (m.f > this.rF) {
       // Measured as each message arrives, then smoothed, so message timing doesn't look like drift.
       this.rF = m.f; const a = this.F - m.f;
@@ -2138,7 +2138,7 @@ async function netConnect(room, me) {
 async function netOpen(c, room, me) {
   // An old copy of this room that never finished closing would be handed back instead of a new one:
   // start a fresh connection in that case.
-  if (netConnect.client?.getChannels().some(x => x.topic === `realtime:cage2:${room}`)) {
+  if (netConnect.client?.getChannels().some(x => x.topic === `realtime:cage3:${room}`)) {
     try { netConnect.client.realtime.disconnect(); } catch (_) {}
     netConnect.client = null;
   }
@@ -2149,7 +2149,7 @@ async function netOpen(c, room, me) {
   const client = netConnect.client;
   // A connection that is shutting down ignores new rooms until it has closed (a tenth of a second).
   for (let i = 0; i < 10 && client.realtime.isDisconnecting?.(); i++) await new Promise(r => setTimeout(r, 50));
-  const ch = client.channel(`cage2:${room}`, { config: { broadcast: { self: false }, presence: { key: me.peer } } });
+  const ch = client.channel(`cage3:${room}`, { config: { broadcast: { self: false }, presence: { key: me.peer } } });
   // Anything that arrives before the room has attached its handlers is kept and handed over, not lost
   // (a joining player's first member list often arrives while it is still connecting).
   let queued = [], lastList = null, meta = { ...me };
@@ -2157,8 +2157,9 @@ async function netOpen(c, room, me) {
   ch.on('broadcast', { event: 'm' }, ({ payload }) => onMsg(payload));
   ch.on('presence', { event: 'sync' }, () => {
     const st = ch.presenceState(), list = [];
-    // A player who just changed their details can briefly have two entries: use the newest.
-    for (const k of Object.keys(st)) st[k].length && list.push(st[k][st[k].length - 1]);
+    // Every entry, oldest first. The room decides whom to believe: anyone can join a room and claim to be
+    // someone else, and a player who just changed their details can briefly have two entries (the newest counts).
+    for (const k of Object.keys(st)) for (const e of st[k]) list.push(e);
     lastList = list; onMem(list);
   });
   try {
@@ -2188,7 +2189,7 @@ async function netOpen(c, room, me) {
   };
 }
 function localTransport(room, me) {
-  const bc = new BroadcastChannel(`cage2:${room}`), seen = new Map();
+  const bc = new BroadcastChannel(`cage3:${room}`), seen = new Map();
   let onMsg = () => {}, onMem = () => {}, meta = { ...me };
   // Tests only: ?lag=ms&jitter=ms delays every message like a home internet connection (in order, so a late
   // message holds up the ones behind it, as on the real server).
@@ -2202,23 +2203,60 @@ function localTransport(room, me) {
   const publish = () => { const now = performance.now(); for (const [k, v] of seen) if (now - v.at > 6000) seen.delete(k); onMem([meta, ...[...seen.values()].map(v => v.m)]); };
   const hello = () => bc.postMessage({ type: '_hello', from: me.peer, meta });
   bc.onmessage = e => {
-    const m = e.data; if (m.from === me.peer) return;
-    if (m.type === '_hello') { const fresh = !seen.has(m.from); seen.set(m.from, { m: m.meta, at: performance.now() }); if (fresh) hello(); publish(); }
-    else if (m.type === '_bye') { seen.delete(m.from); publish(); } else deliver(m);
+    const m = e.data; if (!m || typeof m !== 'object') return;
+    // One entry per player and key, like the server keeps one per connection: a tab claiming to be someone
+    // else is listed too, and the room decides whom to believe.
+    const id = `${m.from}|${m.type === '_hello' ? m.meta?.pk : m.pk}`;
+    if (m.type === '_hello') { const fresh = !seen.has(id); seen.set(id, { m: m.meta, at: performance.now() }); if (fresh) hello(); publish(); }
+    else if (m.type === '_bye') { seen.delete(id); publish(); } else deliver(m);
   };
   const beat = setInterval(() => { hello(); publish(); }, 1000);
   hello(); setTimeout(publish, 0);
   return {
     send: m => bc.postMessage({ ...m, from: me.peer }), onMessage: cb => (onMsg = cb), onMembers: cb => (onMem = cb),
     setMeta: m => { meta = { ...meta, ...m }; hello(); publish(); },
-    close: () => { clearInterval(beat); bc.postMessage({ type: '_bye', from: me.peer }); bc.close(); },
+    close: () => { clearInterval(beat); bc.postMessage({ type: '_bye', from: me.peer, pk: me.pk }); bc.close(); },
   };
+}
+
+/* Anyone can join a room (a party code is only five letters, and a modified copy of the game can send
+   anything), so nothing another copy sends is trusted as it arrives: player entries and fight messages are
+   checked here, and fight messages must be signed by the opponent (Online.sendSigned). */
+const isPeerId = v => typeof v === 'string' && /^[a-z0-9]{4,16}$/.test(v);
+const newId = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const TEXT = new TextEncoder();
+const byArrival = (a, b) => a.joinedAt - b.joinedAt || (a.peer < b.peer ? -1 : 1);
+/** A fighter number from another player: one on the roster, else the first fighter. */
+const fighterNo = v => Number.isInteger(v) && v >= 0 && v < ROSTER.length ? v : 0;
+const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+/** A player entry from the room, with only the details the game uses; null if it isn't a usable entry. */
+function cleanMeta(m) {
+  if (!m || typeof m !== 'object' || !isPeerId(m.peer) || typeof m.pk !== 'string' || !/^[A-Za-z0-9+/]{87}=$/.test(m.pk) || !Number.isFinite(m.joinedAt)) return null;
+  return { peer: m.peer, pk: m.pk, joinedAt: m.joinedAt, pick: fighterNo(m.pick), user: typeof m.user === 'string' && m.user ? m.user.slice(0, 40) : null,
+    busy: m.busy === true, ready: m.ready === true, vs: isPeerId(m.vs) ? m.vs : null };
+}
+/** The opponent's buttons message, or null if anything in it is off. */
+function cleanInput(d) {
+  if (!isPeerId(d.mid) || !isInt(d.f, 0, 1e7) || !Array.isArray(d.l) || d.l.length > 32) return null;
+  if (!d.l.every(e => Array.isArray(e) && isInt(e[0], 0, 1e7) && isInt(e[1], 0, 0xFFF))) return null;
+  if (d.ck != null && !(Array.isArray(d.ck) && isInt(d.ck[0], 0, 1e7) && isInt(d.ck[1], -(2 ** 31), 2 ** 31 - 1))) return null;
+  return { mid: d.mid, f: d.f, l: d.l.map(e => [e[0], e[1]]), ck: d.ck == null ? null : [d.ck[0], d.ck[1]], a: Number.isFinite(d.a) ? Math.max(-600, Math.min(600, d.a)) : null };
+}
+/** The host's fight start, or null if anything in it is off. */
+function cleanStart(d) {
+  if (!isPeerId(d.mid) || !isPeerId(d.guest) || !isInt(d.seed, -(2 ** 31), 2 ** 31 - 1) || !Number.isInteger(d.d)) return null;
+  return { mid: d.mid, guest: d.guest, seed: d.seed, p1: fighterNo(d.p1), p2: fighterNo(d.p2), d: Math.max(1, Math.min(8, d.d)) };
 }
 
 /** Rooms, the online screens, picking fighters and starting fights. */
 const Online = {
   room: null, me: null, members: [], code: null, pick: 0, inRoom: false, user: null, // user: CrazyGames username, if logged in
   ready: false, typed: false, joinedAt: 0, rtts: [], pingT: null, lonelyT: null,
+  // keys: this visit's key pair. everyone: all players in the room. foe: the one you play ({ peer, pk, key }).
+  // pins: the key each player first showed up with. mids: fights already started here (a start can't be replayed).
+  keys: null, roomName: null, everyone: [], foe: null, pins: new Map(), keyCache: new Map(), mids: new Set(),
   // Party codes avoid look-alike characters (no 0/O, 1/I, 2/Z, 5/S, 6/G, 8/B, U/V).
   ALPHABET: 'ACDEFHJKLMNPQRTWXY3479',
   get hostPeer() { return this.members[0]?.peer ?? this.me?.peer; },
@@ -2244,15 +2282,21 @@ const Online = {
     this.leave();
     show(`<h2>${code ? 'Joining ' + code : 'Finding an opponent'}…</h2>`);
     try {
+      if (!window.crypto?.subtle) throw new Error('Online play needs the game to be opened from a secure (https) address.');
+      // A new key pair for each visit: the public half goes to the room, the private half never leaves this page.
+      const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+      const pk = b64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
       for (let n = 1; n <= (code ? 1 : 12); n++) {
-        this.me = { peer: Math.random().toString(36).slice(2, 10), name: ROSTER[this.pick].name, user: this.user, joinedAt: Date.now(), pick: this.pick, busy: false, ready: false };
-        this.room = await netConnect(code ? `party-${code}` : `pub-${n}`, this.me);
-        this.code = code; this.typed = !!typed; this.joinedAt = Date.now(); this.ready = false; this.rtts = []; this.members = [this.me];
-        this.room.onMembers(list => { this.members = list.sort((a, b) => a.joinedAt - b.joinedAt || (a.peer < b.peer ? -1 : 1)); if (!NET.active && this.inRoom) this.showRoom(); });
+        this.keys = keys; this.roomName = code ? `party-${code}` : `pub-${n}`;
+        this.me = { peer: newId(), pk, name: ROSTER[this.pick].name, user: this.user, joinedAt: Date.now(), pick: this.pick, busy: false, ready: false, vs: null };
+        this.everyone = this.members = [this.me]; this.foe = null; this.pins = new Map(); this.keyCache = new Map(); this.mids = new Set();
+        this.room = await netConnect(this.roomName, this.me);
+        this.code = code; this.typed = !!typed; this.joinedAt = Date.now(); this.ready = false; this.rtts = [];
+        this.room.onMembers(list => { this.onList(list); if (!NET.active && this.inRoom) this.showRoom(); });
         this.room.onMessage(m => this.onMessage(m));
         if (code) break;
         await new Promise(r => setTimeout(r, 1500));
-        const others = this.members.filter(m => m.peer !== this.me.peer);
+        const others = this.everyone.filter(m => m.peer !== this.me.peer);
         if (others.length < 2 && !others.some(m => m.busy)) break;
         this.leave();
         if (n === 12) throw new Error('Every public room is busy. Try again in a minute, or make a party.');
@@ -2264,6 +2308,74 @@ const Online = {
     } catch (e) { this.leave(); this.menu(e.message || String(e)); }
   },
   other() { return this.members.find(m => m.peer !== this.me?.peer); },
+  /** The room's player list as the server (or the other tabs) reports it: each entry checked, one per player,
+   *  and each player held to the key they first showed up with, so nobody can step in as someone else. */
+  onList(list) {
+    if (!this.me) return;
+    const byPeer = new Map();
+    for (const raw of Array.isArray(list) ? list : []) {
+      const m = cleanMeta(raw); if (!m) continue;
+      let pin = m.peer === this.me.peer ? this.me.pk : this.pins.get(m.peer);
+      if (pin == null) this.pins.set(m.peer, pin = m.pk);
+      if (m.pk === pin) byPeer.set(m.peer, m); // a newer entry replaces an older one
+    }
+    if (!byPeer.has(this.me.peer)) byPeer.set(this.me.peer, this.me);
+    this.everyone = [...byPeer.values()].sort(byArrival);
+    // Your opponent: the first player here who isn't already playing someone else, kept until they leave, so
+    // players who arrive later (whatever they claim) can't take their place. Never changed during a fight.
+    if (!NET.active) {
+      let p = this.foe && byPeer.get(this.foe.peer);
+      if (p && p.vs && p.vs !== this.me.peer) p = null; // they are playing someone else
+      p ||= this.everyone.find(m => m.peer !== this.me.peer && (!m.vs || m.vs === this.me.peer));
+      this.setFoe(p || null);
+    }
+    this.members = [byPeer.get(this.me.peer), this.foe && byPeer.get(this.foe.peer)].filter(Boolean).sort(byArrival);
+  },
+  setFoe(m) {
+    if ((m?.peer ?? null) === (this.foe?.peer ?? null)) return;
+    this.foe = m && { peer: m.peer, pk: m.pk, key: this.keyFor(m) };
+    this.rtts = []; this.me.vs = m?.peer ?? null;
+    // Tell the room whom you play (after this update, so the room list isn't rebuilt in the middle of it).
+    const room = this.room, vs = this.me.vs;
+    Promise.resolve().then(() => { if (this.room === room) room.setMeta({ vs }); });
+  },
+  /** The signing key you share with player m: only the two of you can make it (each from your own private
+   *  half of a key pair and the other's public half), so nobody else in the room can sign your messages. */
+  keyFor(m) {
+    if (!this.keyCache.has(m.peer)) {
+      const mine = this.keys.privateKey, info = TEXT.encode(`cage3|${this.roomName}|${[this.me.peer, m.peer].sort().join('|')}`);
+      this.keyCache.set(m.peer, (async () => {
+        const pub = await crypto.subtle.importKey('raw', unb64(m.pk), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+        const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, mine, 256);
+        const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+        return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }, base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign', 'verify']);
+      })().catch(() => null)); // a key that doesn't work: nothing from that player is ever accepted
+    }
+    return this.keyCache.get(m.peer);
+  },
+  /** A fight message (buttons, fight start) for your opponent, signed with the key only the two of you share. */
+  sendSigned(type, data) {
+    const foe = this.foe, room = this.room;
+    if (!foe || !room) return;
+    const d = JSON.stringify({ ...data, type, from: this.me.peer, to: foe.peer }); // written now: the buttons list keeps changing
+    foe.key.then(k => k && crypto.subtle.sign('HMAC', k, TEXT.encode(d)))
+      .then(s => { if (s && this.room === room) this.send('sig', { d, s: b64(new Uint8Array(s)) }); }, () => {});
+  },
+  /** A signed fight message: used only if your opponent signed it for you and everything in it checks out. */
+  async onSigned(m) {
+    const foe = this.foe;
+    if (!foe || typeof m.d !== 'string' || m.d.length > 4000 || typeof m.s !== 'string' || m.s.length !== 44) return;
+    let d, s;
+    try { d = JSON.parse(m.d); s = unb64(m.s); } catch (e) { return; }
+    if (!d || typeof d !== 'object' || d.from !== foe.peer || d.to !== this.me?.peer) return;
+    const key = await foe.key;
+    if (!key || !(await crypto.subtle.verify('HMAC', key, s, TEXT.encode(m.d)).catch(() => false)) || foe !== this.foe) return;
+    if (d.type === 'in') { const v = cleanInput(d); if (v) NET.onInput(v); }
+    else if (d.type === 'start') {
+      const v = cleanStart(d);
+      if (v && v.guest === this.me.peer && !NET.active && !this.mids.has(v.mid)) { this.mids.add(v.mid); this.begin(1, v); }
+    }
+  },
   /** Typical round trip to the other player in ms (middle of the last few, so one slow reply doesn't count),
    *  or null before the first measurement. */
   rtt() { if (!this.rtts.length) return null; const r = [...this.rtts].sort((a, b) => a - b); return r[r.length >> 1]; },
@@ -2300,21 +2412,29 @@ const Online = {
     if (two && this.isHost && !away && (party ? bothReady : true)) this.autoT = setTimeout(() => this.hostStart(), party ? 800 : 4000);
   },
   onMessage(m) {
-    if (m.type === 'in') NET.onInput(m);
-    else if (m.type === 'start' && m.guest === this.me.peer) this.begin(1, m);
-    else if (m.type === 'ping' && m.to === this.me?.peer) this.send('pong', { t: m.t, to: m.from });
-    else if (m.type === 'pong' && m.to === this.me?.peer) { this.rtts.push(performance.now() - m.t); if (this.rtts.length > 9) this.rtts.shift(); }
+    if (!m || typeof m !== 'object' || !this.me) return;
+    // Fight messages count only when signed; the connection check (ping) only with your opponent.
+    const foe = this.foe?.peer;
+    if (m.type === 'sig') this.onSigned(m);
+    else if (m.type === 'ping' && foe && m.from === foe && m.to === this.me.peer && Number.isFinite(m.t)) this.send('pong', { t: m.t, to: m.from });
+    else if (m.type === 'pong' && foe && m.from === foe && m.to === this.me.peer && Number.isFinite(m.t)) {
+      const rtt = performance.now() - m.t;
+      if (rtt >= 0 && rtt < 10000) { this.rtts.push(rtt); if (this.rtts.length > 9) this.rtts.shift(); }
+    }
   },
-  hostStart() {
-    if (!this.isHost || NET.active) return;
+  async hostStart() {
+    // The shared key is ready long before this in practice; without one (the other copy's key doesn't work) no fight starts.
+    if (!this.foe || !(await this.foe.key)) return;
+    if (!this.isHost || NET.active || !this.room) return;
     const guest = this.other();
-    if (!guest || guest.busy) return; // still on the last result screen
+    if (!guest || guest.peer !== this.foe.peer || guest.busy) return; // busy: still on the last result screen
     if (this.code && !(this.ready && guest.ready)) return; // a party starts when both players are ready
     // Frames before your own buttons count: about half the one-way trip, so the rest is covered by guessing
     // (a slower connection means a little more delay and a little less guessing). 2 to 4 frames (33 to 67 ms).
     const rtt = this.rtt(), d = rtt == null ? 2 : Math.max(2, Math.min(4, Math.ceil(rtt / 2 / (1000 / 60) / 2)));
-    const m = { mid: Math.random().toString(36).slice(2, 9), seed: (Math.random() * 2 ** 31) | 0, p1: this.pick, p2: guest.pick ?? 0, guest: guest.peer, d };
-    this.send('start', m);
+    const m = { mid: newId(8), seed: (Math.random() * 2 ** 31) | 0, p1: this.pick, p2: guest.pick, guest: guest.peer, d };
+    this.mids.add(m.mid);
+    this.sendSigned('start', m);
     // The guest gets the message about half a round trip later: start then too, so both begin together.
     this.inRoom = false; clearTimeout(this.autoT);
     setTimeout(() => { if (this.room && !NET.active) this.begin(0, m); }, rtt == null ? 0 : Math.min(150, rtt / 2));
@@ -2333,7 +2453,7 @@ const Online = {
   leave() {
     clearTimeout(this.autoT); clearInterval(this.pingT); clearTimeout(this.lonelyT);
     if (NET.active) NET.finish();
-    this.room?.close(); this.room = null; this.members = []; this.shown = null; this.inRoom = false; this.ready = false;
+    this.room?.close(); this.room = null; this.members = []; this.everyone = []; this.foe = null; this.shown = null; this.inRoom = false; this.ready = false;
   },
 };
 
