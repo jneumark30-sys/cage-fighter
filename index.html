@@ -106,7 +106,7 @@
   #touch.on { display:block; }
   .tpad { position:absolute; bottom:3%; display:flex; gap:6px; pointer-events:auto; }
   .tpad.l { left:2%; }
-  .tpad.r { right:2%; flex-wrap:wrap; width:44%; justify-content:flex-end; }
+  .tpad.r { right:2%; flex-wrap:wrap; width:56%; justify-content:flex-end; }
   .tb { width:clamp(44px,8vw,70px); height:clamp(36px,7vw,56px); border-radius:12px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); color:#fff; font-size:clamp(10px,1.6vw,13px); font-weight:800; display:flex; align-items:center; justify-content:center; touch-action:none; }
   .tb.on { background:rgba(230,57,70,.55); }
   #pauseBtn { position:absolute; top:1%; left:50%; transform:translateX(-50%); margin-top:9%; pointer-events:auto; padding:4px 10px; font-size:12px; opacity:.7; }
@@ -127,6 +127,8 @@
       <div class="tb" data-code="KeyI">UPPER</div>
       <div class="tb" data-code="KeyO">H.KICK</div>
       <div class="tb" data-code="KeyT">TD</div>
+      <div class="tb" data-code="KeyG">SUB</div>
+      <div class="tb" data-code="KeyN">COMBO</div>
       <div class="tb" data-code="KeyH">BODY</div>
       <div class="tb" data-code="KeyJ">JAB</div>
       <div class="tb" data-code="KeyK">CROSS</div>
@@ -158,6 +160,8 @@ function mulberry32(a) {
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const L2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+/** A fighter attribute's effect, k times stronger than the raw number (1 = average), kept within lo..hi. */
+const amp = (v, k, lo, hi) => clamp(1 + (v - 1) * k, lo, hi);
 const pick = a => a[(rand() * a.length) | 0];
 const KT = (keyboard, touch) => TOUCH ? touch : keyboard; // help text for the current controls
 
@@ -171,30 +175,34 @@ const ROSTER = [
   { name: 'Luca Moretti', tape: [`6'1"`, '185 lbs', '76"', 'Naples, Italy'], hairStyle: 'short', beard: 'full',  nick: 'Il Lupo',    style: 'Muay Thai',     rec: '14-1',  speed: 1.05, power: 1.05, chin: .68, cardio: 1.08, grapple: .88, reach: 1.04, skin: '#d9a77c', hair: '#3b2414', shorts: '#0f172a', trim: '#ef4444', gloves: '#1e3a8a' },
 ];
 
-// Frames are at 60 fps. reach = max distance between fighter centres that still connects.
+// Frames are at 60 fps. reach = max distance between fighter centres that still connects: it matches where the
+// glove or foot is drawn touching the other fighter (tests/fight.test.mjs checks this).
 const MOVES = {
-  jab:      { kind: 'punch', zone: 'head', st: 5,  ac: 3, rc: 9,  reach: 128, dmg: 3,   stam: 2.5 },
+  jab:      { kind: 'punch', zone: 'head', st: 5,  ac: 3, rc: 9,  reach: 132, dmg: 3,   stam: 2.5 },
   cross:    { kind: 'punch', zone: 'head', st: 8,  ac: 3, rc: 13, reach: 134, dmg: 7,   stam: 5 },
-  hook:     { kind: 'punch', zone: 'head', st: 10, ac: 4, rc: 16, reach: 112, dmg: 10,  stam: 7 },
-  upper:    { kind: 'punch', zone: 'head', st: 11, ac: 4, rc: 18, reach: 100, dmg: 11,  stam: 8 },
-  body:     { kind: 'punch', zone: 'body', st: 9,  ac: 4, rc: 14, reach: 116, dmg: 7,   stam: 6 },
-  lowkick:  { kind: 'kick',  zone: 'legs', st: 12, ac: 4, rc: 18, reach: 142, dmg: 7,   stam: 8 },
-  highkick: { kind: 'kick',  zone: 'head', st: 18, ac: 5, rc: 26, reach: 150, dmg: 17,  stam: 15 },
+  hook:     { kind: 'punch', zone: 'head', st: 10, ac: 4, rc: 16, reach: 120, dmg: 10,  stam: 7 },
+  upper:    { kind: 'punch', zone: 'head', st: 11, ac: 4, rc: 18, reach: 110, dmg: 11,  stam: 8 },
+  body:     { kind: 'punch', zone: 'body', st: 9,  ac: 4, rc: 14, reach: 126, dmg: 7,   stam: 6 },
+  lowkick:  { kind: 'kick',  zone: 'legs', st: 12, ac: 4, rc: 18, reach: 138, dmg: 7,   stam: 8 },
+  highkick: { kind: 'kick',  zone: 'head', st: 20, ac: 5, rc: 30, reach: 138, dmg: 14,  stam: 16 },
   td:       { kind: 'grapple', zone: 'legs', st: 14, ac: 8, rc: 28, reach: 125, dmg: 0, stam: 10, lunge: 3 },
   gnp:      { kind: 'gnp',   zone: 'head', st: 7,  ac: 2, rc: 14, reach: 999, dmg: 4.5, stam: 3.5 },
+  pass:     { kind: 'ground', zone: 'body', st: 18, ac: 1, rc: 14, reach: 999, dmg: 0, stam: 6 }, // on top: improve position
   // Specials spend momentum (cost) and fall back to their base move when the meter is short.
-  superman: { kind: 'punch', zone: 'head', st: 16, ac: 4, rc: 18, reach: 168, dmg: 11, stam: 10, lunge: 4.5, cost: 34, base: 'cross',    special: 'LEAPING PUNCH' },
-  backfist: { kind: 'punch', zone: 'head', st: 14, ac: 4, rc: 16, reach: 130, dmg: 10, stam: 9,  cost: 34, base: 'hook',     special: 'SPINNING BACK FIST', spin: true },
-  knee:     { kind: 'kick',  zone: 'head', st: 16, ac: 5, rc: 24, reach: 160, dmg: 17, stam: 14, lunge: 5, cost: 67, base: 'upper',    special: 'FLYING KNEE' },
-  spinkick: { kind: 'kick',  zone: 'head', st: 20, ac: 5, rc: 28, reach: 158, dmg: 21, stam: 18, cost: 67, base: 'highkick', special: 'SPINNING HEEL KICK', spin: true },
+  superman: { kind: 'punch', zone: 'head', st: 16, ac: 4, rc: 18, reach: 142, dmg: 11, stam: 10, lunge: 4.5, cost: 34, base: 'cross',    special: 'LEAPING PUNCH' },
+  backfist: { kind: 'punch', zone: 'head', st: 14, ac: 4, rc: 16, reach: 128, dmg: 10, stam: 9,  cost: 34, base: 'hook',     special: 'SPINNING BACK FIST', spin: true },
+  knee:     { kind: 'kick',  zone: 'head', st: 16, ac: 5, rc: 24, reach: 114, dmg: 17, stam: 14, lunge: 5, cost: 67, base: 'upper',    special: 'FLYING KNEE' },
+  spinkick: { kind: 'kick',  zone: 'head', st: 20, ac: 5, rc: 28, reach: 140, dmg: 21, stam: 18, cost: 67, base: 'highkick', special: 'SPINNING HEEL KICK', spin: true },
 };
 const KO_NAME = { highkick: 'Head Kick', spinkick: 'Spinning Heel Kick', knee: 'Flying Knee', superman: 'Leaping Punch', backfist: 'Spinning Back Fist' };
 
+// mash: chance each frame to press during a submission (G to finish it, T to fight it): about 4, 5, 6.5, 8 a second.
+// punish: chance to counter a missed strike.
 const DIFF = {
-  easy:   { react: .18, aggr: .35, think: [26, 44], td: .4 },
-  normal: { react: .42, aggr: .55, think: [14, 28], td: .7 },
-  hard:   { react: .68, aggr: .7,  think: [8, 16],  td: 1 },
-  champ:  { react: .8,  aggr: .76, think: [6, 12],  td: 1 },
+  easy:   { react: .18, aggr: .35, think: [26, 44], td: .4, mash: .065, punish: 0 },
+  normal: { react: .42, aggr: .55, think: [14, 28], td: .7, mash: .09,  punish: .15 },
+  hard:   { react: .68, aggr: .7,  think: [8, 16],  td: 1,  mash: .11,  punish: .35 },
+  champ:  { react: .85, aggr: .78, think: [5, 10],  td: 1,  mash: .13,  punish: .5 },
 };
 const DIFF_LABEL = { easy: 'Easy', normal: 'Normal', hard: 'Hard', champ: 'Legend' };
 
@@ -280,13 +288,14 @@ class Fighter {
   constructor(def, x, f, isAI) {
     this.def = def; this.x = x; this.f = f; this.isAI = isAI;
     this.head = 100; this.body = 100; this.legs = 100; this.fatigue = 0;
-    this.stats = { thrown: 0, landed: 0, sig: 0, sigThrown: 0, tdA: 0, td: 0, kd: 0, combo: 0, spec: 0 };
+    this.stats = { thrown: 0, landed: 0, sig: 0, sigThrown: 0, tdA: 0, td: 0, kd: 0, combo: 0, spec: 0, subA: 0 };
     this.meter = 0; this.combo = 0; this.lastLand = -999; this.belt = false;
     this.resetRound();
   }
   resetRound() {
     this.stam = this.maxStam(); this.act = null; this.hitstun = 0; this.stun = 0; this.blocking = false; this.low = false;
     this.ground = null; this.ko = false; this.fallT = 0; this.vx = 0; this.walk = 0; this.escape = 0; this.buf = null;
+    this.pos = null; this.sub = null; this.away = 0; this.cq = null; this.tap = false; // ground position, submission, combo queue
     this.flash = 0; this.rs = 0; this.ai = null; this.tx = null; this.lastHit = 0;
   }
   maxStam() { return Math.max(30, 100 - (100 - this.body) * .35 - this.fatigue); }
@@ -299,13 +308,24 @@ function startMove(p, name) {
     if (p.meter < m.cost) { name = m.base; m = MOVES[name]; }
     else { p.meter -= m.cost; G.punch = Math.max(G.punch, .06); }
   }
-  const tired = p.stam < m.stam ? 1.35 : 1, sp = 1 + (p.spd - 1) * .5;
+  const tired = p.stam < m.stam ? 1.35 : 1, sp = amp(p.spd, 1, .7, 1.5);
   p.act = { name, t: 0, st: Math.max(3, Math.round(m.st * tired / sp)), ac: m.ac, rc: Math.max(5, Math.round(m.rc * tired / sp)), hit: false };
-  p.stam = Math.max(0, p.stam - m.stam);
+  p.stam = Math.max(0, p.stam - m.stam * stamCost(p));
   p.blocking = false; p.buf = null;
   if (m.kind === 'grapple') p.stats.tdA++;
-  else { p.stats.thrown++; if (m.dmg >= 6) p.stats.sigThrown++; }
-  if (m.kind !== 'gnp') sfx.whoosh();
+  else if (m.kind !== 'ground') { p.stats.thrown++; if (m.dmg >= 6) p.stats.sigThrown++; }
+  if (m.kind !== 'gnp' && m.kind !== 'ground') sfx.whoosh();
+}
+/** Stamina a move costs, relative to an average fighter: better cardio, cheaper moves. */
+const stamCost = p => amp(p.def.cardio, -.8, .7, 1.35);
+/** The one-button combo (N): three punches, picked by range. */
+function comboFor(p, o) { return Math.abs(o.x - p.x) < 112 ? ['hook', 'upper', 'hook'] : ['jab', 'cross', 'hook']; }
+/** Start whatever was pressed. Submissions only work on the ground; the combo queues its next punches. */
+function fromBuf(p, o) {
+  const n = p.buf.n; p.buf = null;
+  if (n === 'sub') return;
+  if (n === 'combo') { const c = comboFor(p, o); p.cq = c.slice(1); startMove(p, c[0]); return; }
+  startMove(p, n);
 }
 const ext = a => a.t <= a.st ? 1 - Math.pow(1 - a.t / a.st, 2) : a.t <= a.st + a.ac ? 1 : Math.max(0, 1 - (a.t - a.st - a.ac) / a.rc);
 
@@ -313,12 +333,14 @@ function updateFighter(p, o, inp) {
   if (p.flash > 0) p.flash--;
   if (p.ko) { p.fallT = Math.min(1, p.fallT + .045); return; }
   if (p.stun > 0) p.stun--;
-  p.fatigue += .0009 / p.def.cardio;
-  let regen = .17 * p.def.cardio * (.5 + .5 * p.body / 100);
+  const cf = amp(p.def.cardio, 2, .5, 1.8);
+  p.fatigue += .0009 / cf;
+  let regen = .17 * cf * (.5 + .5 * p.body / 100);
   if (p.act) regen = 0; else if (p.blocking) regen *= .4; else if (Math.abs(p.vx) > .2) regen *= .75;
   p.stam = Math.min(p.maxStam(), p.stam + regen);
-  if (inp.press) p.buf = { n: inp.press, at: G.frame };
-  if (p.buf && G.frame - p.buf.at > 10) p.buf = null;
+  // A button pressed during another move is kept until it can be used (a third of a second), not lost.
+  if (inp.press) { p.buf = { n: inp.press, at: G.frame }; if (inp.press !== 'combo') p.cq = null; }
+  if (p.buf && G.frame - p.buf.at > 20) p.buf = null;
 
   if (p.ground) return updateGround(p, o, inp);
 
@@ -330,20 +352,31 @@ function updateFighter(p, o, inp) {
     const a = p.act, m = MOVES[a.name];
     a.t++;
     if (m.lunge && a.t <= a.st + a.ac) p.x += p.f * m.lunge;
+    else if (m.kind === 'punch' && a.t <= a.st + a.ac && !a.hit && !o.ground && !o.ko) {
+      // step into a punch thrown from just out of range (or at a target sliding back from the last one)
+      const gap = Math.abs(o.x - p.x) - (m.reach * p.def.reach - 4);
+      if (gap > 0 && gap < 34) p.x += p.f * Math.min(gap, 3);
+    }
     if (a.t > a.st && a.t <= a.st + a.ac && !a.hit) tryHit(p, o, m, a);
     if (!p.act) return;
-    const chainable = m.kind === 'punch' && a.t >= a.st + a.ac + a.rc * .45;
-    if (chainable && p.buf && MOVES[p.buf.n].kind !== 'grapple') { startMove(p, p.buf.n); return; }
+    if (a.t === a.st + a.ac && !a.hit && (m.kind === 'punch' || m.kind === 'kick') && !o.ground && !o.ko) addText(p.x + p.f * 120, GROUND - 236, 'MISS', '#8a93a6', 13);
+    const rec = a.t - a.st - a.ac, chainable = m.kind === 'punch' ? rec >= a.rc * .3 : m.kind === 'kick' && rec >= a.rc * .6;
+    if (chainable) {
+      if (!p.buf && p.cq && p.cq.length) p.buf = { n: p.cq.shift(), at: G.frame };
+      if (p.buf && p.buf.n !== 'sub') { fromBuf(p, o); return; }
+    }
     if (a.t >= a.st + a.ac + a.rc) p.act = null;
     p.x = clamp(p.x, LEFT, RIGHT);
     return;
   }
   p.f = o.x > p.x ? 1 : -1;
-  if (p.buf) { startMove(p, p.buf.n); return; }
+  if (!p.buf && p.cq && p.cq.length) p.buf = { n: p.cq.shift(), at: G.frame };
+  if (p.buf) { fromBuf(p, o); if (p.act) return; }
+  p.cq = null;
   p.blocking = !!inp.block; p.low = p.blocking && !!inp.down;
   const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   const back = dir === -p.f ? .8 : 1;
-  p.vx = dir * 2.7 * p.spd * back * (p.blocking ? .45 : 1) * (p.stun ? .5 : 1);
+  p.vx = dir * 2.7 * amp(p.spd, 1.5, .6, 1.6) * back * (p.blocking ? .45 : 1) * (p.stun ? .5 : 1);
   if (p.stun) p.vx += Math.sin(G.frame * .15) * .6;
   p.x = clamp(p.x + p.vx, LEFT, RIGHT);
   if (dir) p.walk += .22 * p.spd;
@@ -357,7 +390,7 @@ function tryHit(p, o, m, a) {
   a.hit = true;
   const hx = p.x + p.f * Math.min(dist - 18, 80);
   const hy = GROUND - (m.zone === 'head' ? 198 : m.zone === 'body' ? 140 : 50);
-  let dmg = m.dmg * p.def.power * (m.kind === 'kick' ? p.def.kick || 1 : m.kind === 'punch' ? p.def.punch || 1 : 1) * (.55 + .45 * clamp(p.stam / 100, 0, 1));
+  let dmg = m.dmg * amp(p.def.power, 1.8, .55, 1.8) * (m.kind === 'kick' ? p.def.kick || 1 : m.kind === 'punch' ? p.def.punch || 1 : 1) * (.55 + .45 * clamp(p.stam / 100, 0, 1));
   let blocked = false, partial = 1;
   if (o.blocking && o.hitstun <= 0) {
     if (o.low) blocked = m.zone !== 'head';
@@ -380,11 +413,13 @@ function tryHit(p, o, m, a) {
   if (o.stun > 0) dmg *= 1.25;
   dmg *= partial;
 
-  if (m.zone === 'head') o.head -= dmg * (1.25 - o.def.chin * .5) * .38;
+  if (m.zone === 'head') o.head -= dmg * chinTaken(o) * .38;
   else if (m.zone === 'body') { o.body -= dmg; o.stam = Math.max(0, o.stam - dmg * 1.3); }
   else o.legs -= dmg * 1.1;
   o.head = Math.max(0, o.head); o.body = Math.max(0, o.body); o.legs = Math.max(0, o.legs);
-  o.hitstun = Math.round(6 + dmg * .8); o.vx = p.f * (1.4 + dmg * .15); o.act = null; o.blocking = false; o.flash = 6;
+  // Normal punches push the other fighter back only a little, so the next punch of a combo still reaches.
+  o.hitstun = Math.round(6 + dmg * .8); o.vx = p.f * (m.kind === 'punch' && !m.cost ? .7 + dmg * .08 : 1.3 + dmg * .14);
+  o.act = null; o.cq = null; o.blocking = false; o.flash = 6;
   p.stats.landed++; const sig = dmg >= 6; if (sig) p.stats.sig++;
   p.rs += dmg + (sig ? 1.5 : 0);
   p.combo = G.frame - p.lastLand < 50 ? p.combo + 1 : 1; p.lastLand = G.frame; o.combo = 0;
@@ -406,9 +441,9 @@ function tryHit(p, o, m, a) {
 
   if (m.zone === 'head') {
     if (o.head <= 0) return finish(p, o, `KO (${KO_NAME[a.name] || 'Punch'})`);
-    if (o.stun > 0 && dmg >= 8 && rand() < .25 + (100 - o.head) / 220) return knockdown(p, o);
+    if (o.stun > 0 && dmg >= 8 && rand() < (.25 + (100 - o.head) / 220) * amp(o.def.chin, -.6, .7, 1.3)) return knockdown(p, o);
     if (dmg >= 7 && o.stun <= 0) {
-      const pr = (dmg / 45) * (1 + (100 - o.head) / 70) * (1.35 - o.def.chin);
+      const pr = (dmg / 45) * (1 + (100 - o.head) / 70) * .95 * Math.pow(clamp(1.5 - o.def.chin, .3, 1.2), 2);
       if (rand() < pr) { o.stun = 150; addText(o.x, GROUND - 250, 'ROCKED!', '#ff5964', 24); G.shake = 10; }
     }
   }
@@ -416,25 +451,33 @@ function tryHit(p, o, m, a) {
   if (o.legs <= 0) return finish(p, o, 'TKO (Leg Kicks)');
 }
 
+/** How much of a head shot's damage gets through: a good chin takes much less. */
+const chinTaken = o => clamp(1.55 - o.def.chin, .45, 1.3);
 function resolveTD(p, o) {
   if (o.blocking && o.low && o.hitstun <= 0) {
+    // Sprawl: the shooter is stopped and left open for a moment.
     addText(o.x, GROUND - 210, 'SPRAWL!', '#9ad1ff', 20);
-    p.act.rc += 25; p.stam = Math.max(0, p.stam - 8); o.stam = Math.max(0, o.stam - 3);
+    p.act = null; p.hitstun = 26; p.vx = -p.f * .6; p.stam = Math.max(0, p.stam - 10); o.stam = Math.max(0, o.stam - 3);
     return;
   }
-  let chance = .42 * p.def.grapple / o.def.grapple;
-  if (o.act && MOVES[o.act.name].kind === 'kick') chance += .55;
+  let chance = .4 * Math.pow(p.def.grapple / o.def.grapple, 1.8) * (1 + Math.max(0, (p.def.td || 1) - 1) * .12);
+  const caught = o.act && MOVES[o.act.name].kind === 'kick';
+  if (caught) chance += .5;
   if (o.stun > 0) chance += .3;
-  if (o.blocking) chance -= .1;
-  chance += (p.stam - o.stam) / 400;
-  if (rand() < chance) {
+  if (o.blocking) chance -= .08;
+  if (p.stam < 25) chance -= .1;
+  chance += (p.stam - o.stam) / 300;
+  if (rand() < clamp(chance, .05, .92)) {
     p.stats.td++; p.rs += 6;
-    addText(o.x, GROUND - 210, o.act && MOVES[o.act.name].kind === 'kick' ? 'KICK CAUGHT!' : 'TAKEDOWN!', '#f4c542', 22);
-    G.shake = 8; sfx.hit(8);
-    enterGround(p, o);
+    addText(o.x, GROUND - 210, caught ? 'KICK CAUGHT!' : 'TAKEDOWN!', '#f4c542', 22);
+    // the slam knocks some wind out
+    o.body = Math.max(1, o.body - (2 + 3 * p.def.grapple)); o.stam = Math.max(0, o.stam - 6);
+    G.shake = 10; sfx.hit(9);
+    enterGround(p, o, 'guard');
   } else {
+    // Stuffed: the shooter stumbles and can be hit.
     addText(o.x, GROUND - 210, 'STUFFED', '#c7ccd8', 18);
-    p.act.rc += 15; p.stam = Math.max(0, p.stam - 5);
+    p.act = null; p.hitstun = 18; p.vx = -p.f * 1; p.stam = Math.max(0, p.stam - 6);
   }
 }
 
@@ -442,26 +485,53 @@ function knockdown(p, o) {
   p.stats.kd++; p.rs += 12;
   callout('KNOCKDOWN!', '#ff5964', 52);
   G.shake = 14; G.slow = 30; G.flashT = 6; G.punch = .2; G.hype = Math.min(1, G.hype + .35); sfx.crowd(); sfx.cheer();
-  enterGround(p, o);
+  enterGround(p, o, 'guard');
   o.stun = 240;
 }
 
-function enterGround(top, bot) {
+// ---------- the ground game ----------
+// Positions, worst to best for the fighter on top: guard (between the legs), mount (sitting on the chest),
+// back (on the other fighter's back). Submissions: arm bar from mount, rear-naked choke from the back,
+// and an arm bar from the bottom of the guard.
+const POS_NAME = { guard: 'Guard', mount: 'Mount', back: 'Back' };
+const GNP_POS = { guard: .8, mount: 1.35, back: 1.1 };      // ground strike damage
+const COVER_POS = { guard: .3, mount: .5, back: .6 };       // damage that gets through when covering up
+const ESC_POS = { guard: 1, mount: .7, back: .6 };          // how fast the bottom fighter escapes
+const SUBS = {
+  armbar: { name: 'Arm Bar', rate: 1 },
+  rnc: { name: 'Rear-Naked Choke', rate: 1.15 },
+  guardarm: { name: 'Arm Bar', rate: .7 },
+};
+/** Where the top fighter kneels for a position: distance from the bottom fighter's feet toward the head. */
+function groundSpot(top, bot) {
+  const k = top.sub && top.sub.kind === 'armbar' ? 150 : { guard: 92, mount: 130, back: 125 }[top.pos] || 130;
+  return bot.x - bot.f * k;
+}
+const grip = p => p.def.grapple * (p.def.ground || 1);
+
+function enterGround(top, bot, pos = 'guard') {
   top.ground = 'top'; bot.ground = 'bottom';
   top.act = null; bot.act = null; top.hitstun = bot.hitstun = 0; top.blocking = bot.blocking = false;
+  top.pos = bot.pos = pos; top.sub = bot.sub = null; top.cq = bot.cq = null; top.buf = bot.buf = null; top.away = bot.away = 0;
   bot.f = top.x > bot.x ? 1 : -1;
   // bottom lies backwards: feet at bot.x, head toward -bot.f. Keep both bodies inside the cage.
   const headX = bot.x - bot.f * 210;
   if (headX < LEFT - 50) bot.x += (LEFT - 50) - headX;
   if (headX > RIGHT + 50) bot.x -= headX - (RIGHT + 50);
   bot.x = clamp(bot.x, LEFT - 40, RIGHT + 40);
-  top.f = -bot.f; top.tx = bot.x - bot.f * 130;
+  top.f = -bot.f; top.tx = groundSpot(top, bot);
   bot.fallT = 0; bot.escape = 0; G.groundT = 0;
+}
+function setPos(top, bot, pos, msg) {
+  top.pos = bot.pos = pos; top.tx = groundSpot(top, bot); G.groundT = 0;
+  bot.escape = Math.max(0, bot.escape - 20);
+  if (msg) callout(msg, '#f4c542', 34);
 }
 
 function standUp(msg) {
   const top = G.f1.ground === 'top' ? G.f1 : G.f2, bot = top === G.f1 ? G.f2 : G.f1;
   top.ground = bot.ground = null; top.act = bot.act = null; bot.fallT = 0; top.tx = null; bot.escape = 0;
+  top.pos = bot.pos = null; top.sub = bot.sub = null; top.away = bot.away = 0; top.buf = bot.buf = null;
   top.hitstun = 10; bot.hitstun = 4;
   bot.x = clamp(bot.x - bot.f * 60, LEFT, RIGHT);
   top.x = clamp(top.x, LEFT, RIGHT);
@@ -471,40 +541,105 @@ function standUp(msg) {
 }
 
 function updateGround(p, o, inp) {
+  const press = inp.press;
   if (p.ground === 'bottom') {
-    p.fallT = Math.min(1, p.fallT + .08);
+    p.fallT = Math.min(1, p.fallT + .08); p.buf = null;
+    if (o.sub) { p.blocking = false; if (press === 'td') subDefend(p, o); return; }
+    if (p.sub) { p.blocking = false; subTick(p, o, press); return; }
     p.blocking = !!inp.block;
-    if (p.buf && p.buf.n === 'td') {
-      p.buf = null;
-      if (!p.blocking) {
-        p.escape += 7.5 * (p.def.grapple / o.def.grapple) * ((p.def.ground || 1) / (o.def.ground || 1)) * (.55 + .45 * p.stam / 100) * (p.stun ? .5 : 1);
-        p.stam = Math.max(0, p.stam - 2);
-      }
-    }
+    if (press === 'td' && !p.blocking) {
+      const k = Math.pow(p.def.grapple / o.def.grapple, 1.6) * ((p.def.ground || 1) / (o.def.ground || 1)) * (.55 + .45 * p.stam / 100) * (p.stun ? .5 : 1);
+      p.escape += 7.5 * k * ESC_POS[p.pos];
+      p.stam = Math.max(0, p.stam - .7 * stamCost(p));
+    } else if (press === 'sub' && p.pos === 'guard' && !p.blocking) startSub(p, o, 'guardarm');
     p.escape = Math.max(0, p.escape - .06);
-    if (p.escape >= 100) { p.rs += 3; standUp('ESCAPED!'); }
+    if (p.escape >= 100) escaped(p, o);
     return;
   }
   // top
   if (p.tx != null) { const d = p.tx - p.x; p.x += clamp(d, -9, 9); if (Math.abs(d) < 1) p.tx = null; }
   p.rs += .03;
+  if (o.sub) { p.buf = null; if (press === 'td') subDefend(p, o); return; }
+  if (p.sub) { p.buf = null; subTick(p, o, press); return; }
+  // hold the direction away from the other fighter to stand back up
+  const away = p.f > 0 ? inp.left : inp.right;
+  if (away && !p.act) { if (++p.away >= 30) { standUp(); return; } } else p.away = 0;
   if (p.act) {
     const a = p.act; a.t++;
-    if (a.t === a.st + 1) gnpHit(p, o);
+    if (a.t === a.st + 1) a.name === 'pass' ? passTry(p, o) : gnpHit(p, o);
     if (!p.act) return;
     if (a.t >= a.st + a.ac + a.rc) p.act = null;
     return;
   }
   if (p.buf && p.tx == null) {
-    if (p.buf.n === 'td') { p.buf = null; standUp(); return; }
-    startMove(p, 'gnp');
+    const n = p.buf.n; p.buf = null;
+    if (n === 'td') { if (p.pos !== 'back') startMove(p, 'pass'); }
+    else if (n === 'sub') {
+      if (p.pos === 'mount') startSub(p, o, 'armbar');
+      else if (p.pos === 'back') startSub(p, o, 'rnc');
+      else addText(p.x, GROUND - 170, 'GET TO MOUNT FIRST', '#c7ccd8', 14);
+    } else startMove(p, 'gnp');
   }
+}
+/** The bottom fighter's escape bar filled: from mount or the back you get back to guard; from guard you get up. */
+function escaped(bot, top) {
+  bot.escape = 0;
+  if (bot.pos !== 'guard') { bot.rs += 2; setPos(top, bot, 'guard', 'BACK TO GUARD'); return; }
+  const sweep = clamp(.22 * Math.pow(grip(bot) / grip(top), 1.5), .05, .55);
+  if (rand() < sweep) { bot.rs += 5; enterGround(bot, top, 'guard'); callout('SWEEP!', '#f4c542', 40); }
+  else { bot.rs += 3; standUp('ESCAPED!'); }
+}
+/** Top fighter tries to move up a position (guard to mount, mount to the back). */
+function passTry(top, bot) {
+  const next = top.pos === 'guard' ? 'mount' : 'back';
+  const ch = .38 * Math.pow(grip(top) / grip(bot), 1.6) * (.6 + .4 * top.stam / 100) * (bot.stun ? 1.6 : 1) * (bot.blocking ? 1.15 : 1);
+  if (rand() < clamp(ch, .08, .85)) { top.rs += 3; setPos(top, bot, next, next === 'mount' ? 'MOUNT!' : 'TAKES THE BACK!'); }
+  else { addText(bot.x - bot.f * 110, GROUND - 130, 'PASS BLOCKED', '#c7ccd8', 15); bot.escape = Math.min(99, bot.escape + 12); }
+}
+
+function startSub(p, o, kind) {
+  p.sub = { kind, prog: 30, t: 0 }; p.act = null; p.buf = null; o.blocking = false;
+  p.stam = Math.max(0, p.stam - 8 * stamCost(p)); p.stats.subA++; p.rs += 2; G.groundT = 0;
+  if (kind === 'armbar' && p.ground === 'top') p.tx = groundSpot(p, o);
+  callout(SUBS[kind].name.toUpperCase() + '!', '#ff9f1c', 40);
+}
+/** A submission tightens by itself and with each press of the submit button; the defender fights it with T. */
+function subTick(p, o, press) {
+  const S = p.sub, sb = SUBS[S.kind];
+  if (G.state !== 'fight' && G.state !== 'title') return;
+  S.t++;
+  // jiu-jitsu (ground) counts most for submissions; wrestling (grapple) helps less
+  const atk = Math.pow(p.def.grapple, .4) * Math.pow(p.def.ground || 1, 1.6) * (.6 + .4 * p.stam / 100);
+  const def = Math.pow(o.def.grapple, .4) * Math.pow(o.def.ground || 1, 1.6) * (o.stun ? .6 : 1) * (.55 + .45 * o.head / 100);
+  const k = sb.rate * atk / def;
+  S.prog += .06 * k;
+  if (press === 'sub') S.prog += 3 * k;
+  p.stam = Math.max(0, p.stam - .06);
+  if (S.prog >= 100) {
+    if (G.state !== 'fight') return subFail(p, o); // the title-screen demo never finishes a fight
+    p.rs += 20; return finish(p, o, `Submission (${sb.name})`);
+  }
+  if (S.prog <= 0 || S.t > 480) subFail(p, o);
+}
+function subDefend(d, a) {
+  const S = a.sub;
+  if (!S) return;
+  const k = Math.pow(d.def.grapple / a.def.grapple, .4) * Math.pow((d.def.ground || 1) / (a.def.ground || 1), 1.2) * (.85 + .15 * d.stam / 100) * (d.stun ? .5 : 1);
+  S.prog -= 3.6 * k; d.stam = Math.max(0, d.stam - .8 * stamCost(d));
+  if (S.prog <= 0) subFail(a, d);
+}
+function subFail(p, o) {
+  const kind = p.sub.kind;
+  p.sub = null; p.stam = Math.max(0, p.stam - 6); o.rs += 3;
+  callout('ESCAPED THE ' + SUBS[kind].name.toUpperCase(), '#9ad1ff', 30);
+  if (kind !== 'guardarm') setPos(p, o, 'guard');  // the defender turns back in: lost position
+  else G.groundT = 0;
 }
 
 function gnpHit(p, o) {
-  let dmg = MOVES.gnp.dmg * p.def.power * (p.def.ground || 1) * (.55 + .45 * p.stam / 100) * (o.blocking ? .3 : 1) * (o.stun ? 1.3 : 1);
+  let dmg = MOVES.gnp.dmg * amp(p.def.power, 1.8, .55, 1.8) * (p.def.ground || 1) * (.55 + .45 * p.stam / 100) * (GNP_POS[p.pos] || 1) * (o.blocking ? COVER_POS[p.pos] || .3 : 1) * (o.stun ? 1.3 : 1);
   const hx = o.x - o.f * 195, hy = GROUND - 20;
-  o.head = Math.max(0, o.head - dmg * (1.25 - o.def.chin * .5) * .38);
+  o.head = Math.max(0, o.head - dmg * chinTaken(o) * .38);
   o.escape = Math.max(0, o.escape - (o.blocking ? 1 : 6));
   p.stats.thrown++; p.stats.landed++; p.rs += dmg;
   if (o.blocking) { sparks(hx, hy, 4, '#d6dbe6'); sfx.block(); }
@@ -528,14 +663,15 @@ function separate() {
 
 function finish(w, l, method) {
   if (G.state !== 'fight') return;
-  l.ko = true; l.act = null; l.fallT = l.ground === 'bottom' ? 1 : 0;
-  w.act = null; w.buf = null; w.tx = null;
+  const sub = method.startsWith('Submission');
+  l.ko = true; l.tap = sub; l.act = null; l.fallT = l.ground === 'bottom' ? 1 : 0;
+  w.act = null; w.buf = null; w.tx = null; w.cq = null;
   const t = G.roundLen - Math.ceil(G.time);
   G.over = { ko: true, winner: w, loser: l, method, round: G.round, time: `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}` };
   G.state = 'finish'; G.finT = 200; G.slow = 80; G.shake = 16; G.flashT = 10; G.hype = 1; G.koAt = G.rec.length;
-  G.banner = { text: method.startsWith('KO') ? 'KNOCKOUT!' : 'TKO!', t: 0 };
+  G.banner = { text: sub ? 'TAP OUT!' : method.startsWith('KO') ? 'KNOCKOUT!' : 'TKO!', t: 0 };
   sfx.crowd(); sfx.cheer(); sfx.bellSoon();
-  say(method.startsWith('KO') ? 'Knockout!' : "It's all over!");
+  say(sub ? 'He taps! It is all over!' : method.startsWith('KO') ? 'Knockout!' : "It's all over!");
 }
 
 // ---------- AI ----------
@@ -544,15 +680,11 @@ function aiInput(p, o) {
   const ai = p.ai || (p.ai = { timer: 0, plan: 'idle', blockT: 0, low: false, seen: null, queue: [] });
   const dist = Math.abs(o.x - p.x), fwd = o.x > p.x ? 'right' : 'left', back = fwd === 'right' ? 'left' : 'right';
   if (p.ko) return inp;
-  if (p.ground === 'top') {
-    if (!p.act && rand() < .05 + .1 * D.aggr) inp.press = (G.groundT > 500 && rand() < .03) ? 'td' : 'gnp';
-    return inp;
-  }
-  if (p.ground === 'bottom') {
-    if (o.act && o.act.t < o.act.st && rand() < D.react * .5) ai.blockT = 10;
-    if (ai.blockT > 0) { ai.blockT--; inp.block = 1; return inp; }
-    if (rand() < .1 + .18 * D.react) inp.press = 'td';
-    return inp;
+  if (p.ground) return aiGround(p, o, D, ai, inp);
+  // a missed strike leaves the other fighter open: good opponents make them pay
+  if (D.punish && o.act && !o.act.hit && o.act !== ai.pun && o.act.t > o.act.st + o.act.ac && MOVES[o.act.name].kind !== 'grapple') {
+    ai.pun = o.act;
+    if (rand() < D.punish && dist < 165 && !p.stun) { ai.queue = pick([['cross'], ['jab', 'cross'], ['hook'], ['cross', 'hook']]).slice(); ai.blockT = 0; }
   }
   // read incoming attacks once each
   if (o.act && o.act !== ai.seen && o.act.t <= o.act.st) {
@@ -597,10 +729,37 @@ function aiInput(p, o) {
   return inp;
 }
 
+/** The computer on the ground: fights submissions, works for better positions and submissions, escapes. */
+function aiGround(p, o, D, ai, inp) {
+  if (o.sub) { if (rand() < D.mash) inp.press = 'td'; return inp; }
+  if (p.sub) { if (rand() < D.mash) inp.press = 'sub'; return inp; }
+  if (p.ground === 'top') {
+    if (ai.standT > 0) { ai.standT--; inp[p.f > 0 ? 'left' : 'right'] = 1; return inp; }
+    if (p.act || p.tx != null) return inp;
+    // a striker on top of a better grappler, or one about to be swept, gets back up
+    const worse = grip(p) < grip(o) * .9, losing = o.escape > 75;
+    if ((worse || losing) && rand() < (worse ? .006 : 0) + (losing ? .01 : 0)) { ai.standT = 34; return inp; }
+    if (rand() < .05 + .1 * D.aggr) {
+      const r = rand(), sk = .05 * grip(p) * D.td * (o.stun || o.stam < 40 ? 1.6 : 1);
+      if (p.pos !== 'guard' && r < sk) inp.press = 'sub';
+      else if (p.pos === 'guard' && r < .3 * D.td) inp.press = 'td';
+      else if (p.pos === 'mount' && r > 1 - .08 * D.td) inp.press = 'td'; // go for the back
+      else inp.press = 'gnp';
+    }
+    return inp;
+  }
+  // bottom
+  if (o.act && o.act.t < o.act.st && rand() < D.react * .5) ai.blockT = 10;
+  if (ai.blockT > 0) { ai.blockT--; inp.block = 1; return inp; }
+  if (p.pos === 'guard' && (p.def.ground || 1) > 1.05 && rand() < .006 * D.td) inp.press = 'sub';
+  else if (rand() < .06 + .1 * D.react) inp.press = 'td';
+  return inp;
+}
+
 // ---------- input ----------
 const keys = {};
 let pressQ = null;
-const KEYMAP = { KeyJ: 'jab', KeyK: 'cross', KeyU: 'hook', KeyI: 'upper', KeyH: 'body', KeyL: 'lowkick', KeyO: 'highkick', KeyT: 'td' };
+const KEYMAP = { KeyJ: 'jab', KeyK: 'cross', KeyU: 'hook', KeyI: 'upper', KeyH: 'body', KeyL: 'lowkick', KeyO: 'highkick', KeyT: 'td', KeyN: 'combo', KeyG: 'sub' };
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { // typing a party code: no game keys (M would mute, P pause)
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); $('#join')?.click(); }
@@ -622,7 +781,7 @@ addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // The keyboard (or touch buttons) packed into one number, so it can travel to the other player online:
 // bits 0-3 left/right/down/block, bit 4 "skip the cinematic", bits 8-11 which strike was pressed.
-const PRESSES = [null, 'jab', 'cross', 'hook', 'upper', 'body', 'lowkick', 'highkick', 'td'];
+const PRESSES = [null, 'jab', 'cross', 'hook', 'upper', 'body', 'lowkick', 'highkick', 'td', 'combo', 'sub'];
 function rawInput() {
   const r = (keys.KeyA || keys.ArrowLeft ? 1 : 0) | (keys.KeyD || keys.ArrowRight ? 2 : 0) | (keys.KeyS || keys.ArrowDown ? 4 : 0) |
     (keys.Space || keys.ShiftLeft || keys.ShiftRight ? 8 : 0) | (NET.skip ? 16 : 0) | (Math.max(0, PRESSES.indexOf(pressQ)) << 8);
@@ -632,7 +791,7 @@ function rawInput() {
 /** Turn packed buttons into what fighter `f` does this frame. */
 function inputFor(f, r) {
   const i = { left: r & 1, right: r >> 1 & 1, down: r >> 2 & 1, block: r >> 3 & 1, press: PRESSES[r >> 8 & 15] || null };
-  if (f.ground === 'top' && i.press && i.press !== 'td') i.press = 'gnp';
+  if (f.ground === 'top' && i.press && i.press !== 'td' && i.press !== 'sub') i.press = 'gnp';
   else if (!f.ground && i.press) {
     // direction + strike = special: toward the opponent for the Leaping punch and flying knee, away for the spins
     const fwd = f.f > 0 ? i.right : i.left, bk = f.f > 0 ? i.left : i.right;
@@ -721,15 +880,39 @@ function pose(p) {
   const bob = Math.sin(t * .12 + d.speed * 9) * 2;
   P.hip[1] += bob * .5; P.sh[1] += bob; P.head[1] += bob; P.lh[1] += bob; P.rh[1] += bob;
   if (p.ground === 'top') {
+    const [A, B] = shownFighters(), o = p === A ? B : A, sk = p.sub && p.sub.kind;
+    if (sk === 'armbar') {
+      // falls back across the chest with the other fighter's arm held to the chest
+      Object.assign(P, { hip: [0, -26], sh: [-44, -52], head: [-58, -60], lh: [30, -98], rh: [22, -92], lf: [62, -30], rf: [50, -56] });
+      return P;
+    }
+    if (p.pos === 'back') {
+      Object.assign(P, { hip: [0, -36], sh: [42, -58], head: [56, -68], lh: [58, -26], rh: [50, -30], lf: [-40, -2], rf: [-56, -4] });
+      if (sk === 'rnc') { Object.assign(P, { head: [50, -64], lh: [60, -22], rh: [54, -18], la: -1, ra: -1 }); }
+      else if (p.act) { const e = ext(p.act); P.rh = L2(P.rh, [72, -10], e); }
+      return P;
+    }
+    if (p.pos === 'guard') {
+      Object.assign(P, { hip: [0, -56], sh: [24, -104], head: [36, -120], lh: [48, -76], rh: [40, -88], lf: [-36, -2], rf: [-52, -2] });
+      if (o && o.sub) Object.assign(P, { sh: [30, -96], head: [44, -110], rh: [62, -40] }); // arm caught in an arm bar from guard
+      else if (p.act) { const e = ext(p.act); P.rh = L2(P.rh, [64, -30], e); P.sh[1] += 8 * e; }
+      return P;
+    }
     Object.assign(P, { hip: [0, -50], sh: [34, -84], head: [48, -100], lh: [62, -70], rh: [48, -82], lf: [-34, -2], rf: [-50, -2] });
     if (p.act) { const e = ext(p.act); P.rh = L2(P.rh, [62, -16], e); P.sh[1] += 6 * e; }
     return P;
   }
   if (p.ground === 'bottom' || p.ko) {
-    if (p.ko) { P.lh = [52, -120]; P.rh = [40, -112]; }
-    else if (p.blocking) { P.lh = [26, -186]; P.rh = [20, -190]; }
+    if (p.ko && !p.tap) { P.lh = [52, -120]; P.rh = [40, -112]; P.lf = [36, -20]; P.rf = [14, -6]; return P; }
+    const [A, B] = shownFighters(), o = p === A ? B : A, osk = o && o.sub && o.sub.kind;
+    if (p.blocking) { P.lh = [26, -186]; P.rh = [20, -190]; }
     else { P.lh = [40, -175]; P.rh = [30, -180]; }
     P.lf = [36, -20]; P.rf = [14, -6];
+    if (p.pos === 'back') Object.assign(P, { lh: [12, -170], rh: [18, -176], lf: [8, -4], rf: [2, -2] });
+    else if (p.sub) Object.assign(P, { lf: [100, -104], rf: [92, -118], lh: [64, -150], rh: [58, -146] }); // arm bar from guard
+    else if (p.pos === 'guard') { P.lf = [62, -58]; P.rf = [50, -48]; } // legs wrapped around the fighter on top
+    if (osk === 'armbar') { P.rh = [86, -180]; P.ra = 1; } // the trapped arm, straight up
+    if (p.tap) P.lh = [18 + 16 * Math.abs(Math.sin(G.frame * .35)), -112]; // tapping the mat
     return P;
   }
   const moving = Math.abs(p.vx) > .2;
@@ -759,10 +942,10 @@ function pose(p) {
       case 'body':
         P.hip[1] += 14 * e; s[0] += 18 * e; s[1] += 26 * e; P.head[0] += 18 * e; P.head[1] += 26 * e; P.lf[0] += 10 * e;
         P.lh = [s[0] + 26, s[1] - 22]; P.rh = L2(P.rh, [s[0] + 64, -112], e); break;
-      case 'lowkick': s[0] -= 8 * e; P.head[0] -= 10 * e; P.hip[0] += 8 * e; P.rf = L2(P.rf, [76, -42], e); break;
+      case 'lowkick': s[0] -= 8 * e; P.head[0] -= 10 * e; P.hip[0] += 11 * e; P.rf = L2(P.rf, [82, -42], e); break;
       case 'highkick':
-        s[0] -= 26 * e; P.head[0] -= 30 * e; s[1] += 10 * e; P.head[1] += 10 * e; P.hip[0] += 4 * e;
-        P.rf = L2(P.rf, [82, -158], e); P.lh = L2(P.lh, [22, -162], e); P.rh = L2(P.rh, [-26, -128], e); break;
+        s[0] -= 20 * e; P.head[0] -= 24 * e; s[1] += 10 * e; P.head[1] += 10 * e; P.hip[0] += 20 * e; P.hip[1] -= 6 * e;
+        P.rf = L2(P.rf, [102, -160], e); P.lh = L2(P.lh, [22, -162], e); P.rh = L2(P.rh, [-26, -128], e); break;
       case 'td':
         P.hip = L2(P.hip, [24, -62], e); P.sh = L2(P.sh, [64, -104], e); P.head = L2(P.head, [80, -112], e);
         P.lh = L2(P.lh, [106, -70], e); P.rh = L2(P.rh, [96, -82], e); P.lf = L2(P.lf, [62, 0], e); P.rf = L2(P.rf, [-30, 0], e); break;
@@ -772,28 +955,28 @@ function pose(p) {
         const ea = a.t <= a.st ? clamp((a.t / a.st - .55) / .45, 0, 1) : e;
         P.lift = air ? Math.sin(q * Math.PI) * 30 : 0;
         P.rf = L2(P.rf, [-58, -66], k); P.lf = L2(P.lf, [24, -26], k);
-        s[0] += 20 * ea; P.head[0] += 18 * ea; P.rh = L2(P.rh, [s[0] + 74, -160], ea); P.lh = L2(P.lh, [10, -150], ea);
+        s[0] += 28 * ea; P.head[0] += 24 * ea; P.rh = L2(P.rh, [s[0] + 74, -160], ea); P.lh = L2(P.lh, [10, -150], ea);
         break;
       }
       case 'knee': {
         const air = a.t <= a.st + a.ac, q = Math.min(1, a.t / (a.st + a.ac));
         P.lift = air ? Math.sin(q * Math.PI) * 44 : 0;
-        P.lf = L2(P.lf, [16, -66], e); P.rf = L2(P.rf, [-44, -26], e);
-        s[0] += 10 * e; P.head[0] += 10 * e; P.hip[0] += 6 * e;
+        P.lf = L2(P.lf, [28, -70], e); P.rf = L2(P.rf, [-44, -26], e);
+        s[0] += 12 * e; P.head[0] += 12 * e; P.hip[0] += 14 * e;
         P.lh = L2(P.lh, [58, -150], e); P.rh = L2(P.rh, [48, -142], e);
         break;
       }
       case 'backfist': {
         const ea = a.t <= a.st ? clamp((a.t / a.st - .6) / .4, 0, 1) : e;
         if (a.t <= a.st) P.spin = Math.cos(Math.min(1, a.t / (a.st * .75)) * Math.PI * 2);
-        s[0] += 12 * ea; P.head[0] += 8 * ea; P.rh = L2(P.rh, [s[0] + 72, -170], ea); if (ea > .2) P.ra = -1;
+        s[0] += 17 * ea; P.head[0] += 12 * ea; P.rh = L2(P.rh, [s[0] + 72, -170], ea); if (ea > .2) P.ra = -1;
         break;
       }
       case 'spinkick': {
         const ek = a.t <= a.st ? clamp((a.t / a.st - .5) / .5, 0, 1) : e;
         if (a.t <= a.st) P.spin = Math.cos(Math.min(1, a.t / (a.st * .6)) * Math.PI * 2);
-        s[0] -= 30 * ek; P.head[0] -= 34 * ek; s[1] += 12 * ek; P.head[1] += 12 * ek; P.hip[0] += 6 * ek;
-        P.rf = L2(P.rf, [86, -172], ek); P.lh = L2(P.lh, [18, -165], ek); P.rh = L2(P.rh, [-30, -125], ek);
+        s[0] -= 24 * ek; P.head[0] -= 28 * ek; s[1] += 12 * ek; P.head[1] += 12 * ek; P.hip[0] += 24 * ek; P.hip[1] -= 6 * ek;
+        P.rf = L2(P.rf, [106, -170], ek); P.lh = L2(P.lh, [18, -165], ek); P.rh = L2(P.rh, [-30, -125], ek);
         break;
       }
     }
@@ -1006,7 +1189,7 @@ function drawFigure(p, P) {
 
 const TRAIL = { jab: 'lh', hook: 'lh', cross: 'rh', upper: 'rh', body: 'rh', superman: 'rh', backfist: 'rh', lowkick: 'rf', highkick: 'rf', spinkick: 'rf', knee: 'lf' };
 function drawFighter(p) {
-  const P = pose(p), lift = P.lift * FS, lying = p.ko || p.ground === 'bottom';
+  const P = pose(p), lift = P.lift * FS, lying = (p.ko && !p.tap) || p.ground === 'bottom';
   let sx = P.spin == null ? 1 : P.spin;
   if (Math.abs(sx) < .12) sx = sx < 0 ? -.12 : .12;
   // contact shadow, smaller while airborne
@@ -1040,9 +1223,10 @@ function drawFighter(p) {
   ctx.translate(p.x, GROUND - lift);
   ctx.scale(p.f * FS * sx, FS);
   if (lying) {
-    const e = 1 - Math.pow(1 - p.fallT, 3);
-    ctx.translate(0, -10 * e);
+    const e = 1 - Math.pow(1 - p.fallT, 3), prone = p.ground === 'bottom' && p.pos === 'back';
+    ctx.translate(0, -(prone ? 24 : 10) * e);
     ctx.rotate(-e * Math.PI / 2);
+    if (prone) ctx.scale(-1, 1); // face down, with the other fighter on the back
   }
   drawFigure(p, P);
   ctx.restore();
@@ -1153,6 +1337,8 @@ function updateCamera() {
     case 'replay': tz = 1.7 + Math.sin(G.frame * .01) * .05; break;
     case 'champion': tx = G.f1.x + 150; tz = 1.3; ty = GROUND - 140; break;
   }
+  // fighters on the floor: frame them higher, clear of the key bar
+  if (['fight', 'intro', 'finish'].includes(G.state) && (A.ground || B.ground || A.ko || B.ko)) ty = GROUND - 95;
   tz += G.punch;
   G.punch *= .88;
   c.x += (tx - c.x) * .07; c.y += (ty - c.y) * .07; c.z += (tz - c.z) * .07;
@@ -1177,28 +1363,49 @@ function drawHUD() {
   ctx.fillText(`ROUND ${G.round} OF ${G.rounds}`, W / 2, 30);
   ctx.fillStyle = t <= 10 && G.state === 'fight' ? '#ff5964' : '#ffffff'; ctx.font = '800 26px system-ui,sans-serif';
   ctx.fillText(`${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`, W / 2, 58);
-  // ground hint
+  // ground hint, for your own fighter (online, the guest is the blue corner)
   if (G.state === 'fight') {
-    let msg = '';
-    if (f1.ground === 'bottom') msg = KT('On your back! Tap T to escape · hold SPACE to cover up', 'On your back! Tap TD to escape · hold BLOCK to cover up');
-    else if (f1.ground === 'top') msg = KT('Top position! Any strike key = ground and pound · T to stand up', 'Top position! Any strike = ground and pound · TD to stand up');
-    else if (G.hint && G.hint.t > 0) msg = 'COACH: ' + G.hint.text;
+    const me = G.mode === 'online' && NET.me === 1 ? f2 : f1, op = me === f1 ? f2 : f1;
+    const msg = groundHint(me, op) || (G.hint && G.hint.t > 0 ? 'COACH: ' + G.hint.text : '');
     if (msg) {
       ctx.font = '700 15px system-ui,sans-serif'; ctx.textAlign = 'center';
       const mw = ctx.measureText(msg).width + 32;
-      ctx.globalAlpha = G.hint && !f1.ground && G.hint.t < 30 ? G.hint.t / 30 : 1;
+      ctx.globalAlpha = G.hint && !me.ground && G.hint.t < 30 ? G.hint.t / 30 : 1;
       ctx.fillStyle = 'rgba(8,10,16,.78)'; rr(W / 2 - mw / 2, 118, mw, 28, 6); ctx.fill();
-      ctx.fillStyle = '#f4c542'; ctx.fillText(msg, W / 2, 137);
+      ctx.fillStyle = me.sub || op.sub ? '#ff9f1c' : '#f4c542'; ctx.fillText(msg, W / 2, 137);
       ctx.globalAlpha = 1;
     }
-    const bot = f1.ground === 'bottom' ? f1 : f2.ground === 'bottom' ? f2 : null;
-    if (bot) {
-      const bx = W / 2 - 100, by = 152;
+    const atk = f1.sub ? f1 : f2.sub ? f2 : null, bot = f1.ground === 'bottom' ? f1 : f2.ground === 'bottom' ? f2 : null;
+    const bx = W / 2 - 100, by = 152;
+    ctx.font = '600 11px system-ui,sans-serif'; ctx.textAlign = 'center';
+    if (atk) {
+      // the submission: full bar = tap out
+      const v = clamp(atk.sub.prog, 0, 100);
+      ctx.fillStyle = 'rgba(8,10,16,.75)'; ctx.fillRect(bx - 2, by - 2, 204, 14);
+      ctx.fillStyle = v > 75 ? '#ff5964' : '#ff9f1c'; ctx.fillRect(bx, by, 2 * v, 10);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(`${atk.def.name.split(' ')[0]}: ${SUBS[atk.sub.kind].name} · full bar = tap out`, W / 2, by + 26);
+    } else if (bot) {
       ctx.fillStyle = 'rgba(8,10,16,.75)'; ctx.fillRect(bx, by, 200, 10);
       ctx.fillStyle = '#9ad1ff'; ctx.fillRect(bx, by, 2 * clamp(bot.escape, 0, 100), 10);
-      ctx.fillStyle = '#c7ccd8'; ctx.font = '600 11px system-ui,sans-serif'; ctx.fillText(`${bot.def.name.split(' ')[0]} escape`, W / 2, by + 24);
+      ctx.fillStyle = '#c7ccd8'; ctx.fillText(`${bot.def.name.split(' ')[0]} escape · ${POS_NAME[bot.pos] || ''}`, W / 2, by + 24);
     }
   }
+}
+/** What to press on the ground, for the fighter you control. */
+function groundHint(me, op) {
+  if (op.sub) return KT(`${SUBS[op.sub.kind].name}! Mash T to escape!`, `${SUBS[op.sub.kind].name}! Mash TD to escape!`);
+  if (me.sub) return KT(`${SUBS[me.sub.kind].name}! Mash G to finish it!`, `${SUBS[me.sub.kind].name}! Mash SUB to finish it!`);
+  if (me.ground === 'bottom') return {
+    guard: KT('Guard (on your back): tap T to escape · G for an arm bar · SPACE to cover', 'Guard (on your back): tap TD to escape · SUB for an arm bar · BLOCK to cover'),
+    mount: KT('He has mount! Tap T to get back to guard · SPACE to cover up', 'He has mount! Tap TD to get back to guard · BLOCK to cover up'),
+    back: KT('He has your back! Tap T to turn back in before the choke', 'He has your back! Tap TD to turn back in before the choke'),
+  }[me.pos] || '';
+  if (me.ground === 'top') return {
+    guard: KT('In his guard: strikes = ground and pound · T to pass to mount · hold away to stand', 'In his guard: strikes = ground and pound · TD to pass to mount · hold away to stand'),
+    mount: KT('Mount! G = arm bar · T = take the back · strikes hit harder here', 'Mount! SUB = arm bar · TD = take the back · strikes hit harder here'),
+    back: KT('His back! G = rear-naked choke · strikes = ground and pound', 'His back! SUB = rear-naked choke · strikes = ground and pound'),
+  }[me.pos] || '';
+  return '';
 }
 function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
 function panel(f, x, right) {
@@ -1258,6 +1465,7 @@ function coachTick() {
   if (G.hint) G.hint.t--;
   if (G.round === 1 && el > 1 && el < 2) coach('start', KT('Get in range and throw a jab (J), then a cross (K)', 'Get in range and tap JAB, then CROSS'), 999);
   if (G.round === 1 && el > 9 && el < 10) coach('kicks', KT('Mix in kicks: L for a leg kick, O for a head kick', 'Mix in kicks: L.KICK to the legs, H.KICK to the head'), 999);
+  if (G.round === 1 && el > 27 && el < 28) coach('combo', KT('Press N for a three-punch combo', 'Tap COMBO for a three-punch combo'), 999);
   if (G.round === 1 && el > 18 && el < 19) coach('block', KT('Hold SPACE to block punches. SPACE + S checks leg kicks', 'Hold BLOCK to block punches. BLOCK + ▼ checks leg kicks'), 999);
   if (f.ground || o.ground) return;
   if (f.meter >= 34 && f.stats.spec === 0) coach('meter', KT('Momentum ready! Hold toward him + K for a Leaping punch', 'Momentum ready! Hold toward him + CROSS for a Leaping punch'), 40);
@@ -1268,7 +1476,7 @@ function coachTick() {
   else if (o.stam < 30 && f.def.grapple >= o.def.grapple) coach('td', KT('He is tired. Shoot for a takedown with T', 'He is tired. Shoot for a takedown with TD'), 30);
   else if (o.act && o.act.name === 'td' && o.act.t === 1) coach('sprawl', KT('Takedown! Hold SPACE + S to sprawl', 'Takedown! Hold BLOCK + ▼ to sprawl'), 30);
 }
-const KEYSTRIP = [['A D', 'Move'], ['SPACE', 'Block'], ['S+SPACE', 'Check/sprawl'], ['J', 'Jab'], ['K', 'Cross'], ['U', 'Hook'], ['I', 'Upper'], ['H', 'Body'], ['L', 'Leg kick'], ['O', 'Head kick'], ['T', 'Takedown'], ['M', 'Sound'], ['P', 'Pause'], ['C', 'Hide']];
+const KEYSTRIP = [['A D', 'Move'], ['SPACE', 'Block'], ['S+SPACE', 'Check/sprawl'], ['J', 'Jab'], ['K', 'Cross'], ['U', 'Hook'], ['I', 'Upper'], ['H', 'Body'], ['L', 'Leg kick'], ['O', 'Head kick'], ['N', 'Combo'], ['T', 'Takedown'], ['G', 'Submit'], ['M', 'Sound'], ['P', 'Pause'], ['C', 'Hide']];
 const SPECSTRIP = [['FWD+K', 'Leaping punch', 34], ['BACK+U', 'Spinning back fist', 34], ['FWD+I', 'Flying knee', 67], ['BACK+O', 'Spinning heel kick', 67]];
 function strip(items, y) {
   ctx.save();
@@ -1293,9 +1501,12 @@ function strip(items, y) {
   }
   ctx.restore();
 }
+const GROUNDSTRIP = [['T', 'Pass · escape'], ['G', 'Submission'], ['any strike', 'Ground and pound'], ['SPACE', 'Cover up'], ['hold away', 'Stand up']];
 function drawKeyStrip() {
   if (!G.showKeys || TOUCH) return;
-  strip([{ l: 'SPECIALS', gold: true, head: true }, ...SPECSTRIP.map(([k, l, c]) => ({ k, l, gold: true, dim: G.f1.meter < c }))], H - 54);
+  const me = G.mode === 'online' && NET.me === 1 ? G.f2 : G.f1; // online, the guest is the blue corner
+  if (me.ground) strip([{ l: 'GROUND', gold: true, head: true }, ...GROUNDSTRIP.map(([k, l]) => ({ k, l, gold: true }))], H - 54);
+  else strip([{ l: 'SPECIALS', gold: true, head: true }, ...SPECSTRIP.map(([k, l, c]) => ({ k, l, gold: true, dim: me.meter < c }))], H - 54);
   strip(KEYSTRIP.map(([k, l]) => ({ k, l })), H - 26);
 }
 function drawCallouts() {
@@ -1491,7 +1702,8 @@ function fightTick() {
   updateFighter(G.f2, G.f1, i2);
   separate();
   if (G.state === 'fight') {
-    if (G.f1.ground || G.f2.ground) { G.groundT++; if (G.groundT > 60 * 12) standUp('STAND UP!'); }
+    // the referee stands them up after 15 s on the ground without a new position or submission attempt
+    if ((G.f1.ground || G.f2.ground) && !G.f1.sub && !G.f2.sub) { G.groundT++; if (G.groundT > 60 * 15) standUp('STAND UP!'); }
     G.time -= 1 / 60;
     NET.active || coachTick();
     if ((G.f1.stun > 0 || G.f1.head < 25) && G.frame % 50 === 0) sfx.heart();
@@ -1520,7 +1732,7 @@ function demoTick() {
   if (!G.f1.isAI || --G.demoT <= 0) newDemo();
   const a = G.f1, b = G.f2;
   updateFighter(a, b, aiInput(a, b)); updateFighter(b, a, aiInput(b, a)); separate();
-  if (a.ground || b.ground) { if (++G.groundT > 200) standUp(); }
+  if ((a.ground || b.ground) && !a.sub && !b.sub) { if (++G.groundT > 300) standUp(); }
   for (const f of [a, b]) {
     f.head = Math.max(f.head, 45); f.body = Math.max(f.body, 45); f.legs = Math.max(f.legs, 45);
     f.fatigue = 0; f.meter = Math.min(100, f.meter + .06);
@@ -1543,7 +1755,7 @@ function walkoutTick() {
 }
 function beginFight() {
   hush();
-  for (const f of [G.f1, G.f2]) { f.stats = { thrown: 0, landed: 0, sig: 0, sigThrown: 0, tdA: 0, td: 0, kd: 0, combo: 0, spec: 0 }; f.fatigue = 0; f.meter = 0; f.combo = 0; }
+  for (const f of [G.f1, G.f2]) { f.stats = { thrown: 0, landed: 0, sig: 0, sigThrown: 0, tdA: 0, td: 0, kd: 0, combo: 0, spec: 0, subA: 0 }; f.fatigue = 0; f.meter = 0; f.combo = 0; }
   startRound();
 }
 function skipCinematic() {
@@ -1554,7 +1766,8 @@ function skipCinematic() {
 // ---------- knockout replay ----------
 function snap(p) {
   return { def: p.def, x: p.x, f: p.f, act: p.act && { ...p.act }, hitstun: p.hitstun, stun: p.stun, blocking: p.blocking, low: p.low,
-    ground: p.ground, ko: p.ko, fallT: p.fallT, vx: p.vx, walk: p.walk, flash: p.flash, head: p.head, belt: false };
+    ground: p.ground, ko: p.ko, fallT: p.fallT, vx: p.vx, walk: p.walk, flash: p.flash, head: p.head, belt: false,
+    pos: p.pos, sub: p.sub && { ...p.sub }, tap: p.tap, escape: p.escape };
 }
 function record() {
   const fx = G.curFx; G.curFx = [];
@@ -1695,7 +1908,8 @@ function showResult() {
       }).join('') + '</table>';
   }
   const bonus = [];
-  if (o.ko && (o.round === 1 || /Spinning|Flying|Leaping/.test(o.method))) bonus.push('Highlight-Reel Finish');
+  if (/^Submission/.test(o.method)) bonus.push('Submission of the Night');
+  else if (o.ko && (o.round === 1 || /Spinning|Flying|Leaping/.test(o.method))) bonus.push('Highlight-Reel Finish');
   if (f1.stats.landed + f2.stats.landed > 110 || (f1.stats.kd && f2.stats.kd)) bonus.push('Instant Classic');
   const row = (label, a, b) => `<tr><td>${a}</td><th>${label}</th><td>${b}</td></tr>`;
   const c = G.career, career = G.mode === 'career' && c;
@@ -1712,6 +1926,7 @@ function showResult() {
       ${row('Best combo', f1.stats.combo, f2.stats.combo)}
       ${row('Takedowns', `${f1.stats.td}/${f1.stats.tdA}`, `${f2.stats.td}/${f2.stats.tdA}`)}
       ${row('Knockdowns', f1.stats.kd, f2.stats.kd)}
+      ${row('Submission attempts', f1.stats.subA || 0, f2.stats.subA || 0)}
     </table>
     ${cards}
     ${career ? `<p>${esc(c.note || '')}</p>` : ''}
@@ -1797,17 +2012,18 @@ const COUNTRIES = {
     last: ['Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Kang', 'Cho', 'Yoon', 'Jang', 'Lim'] },
 };
 const TIERS = [
-  { name: c => COUNTRIES[c.me.country].league, title: 'Regional Champion', base: 600, titleRounds: 3, strength: .88 },
-  { name: () => 'Continental Cage Series', title: 'Continental Champion', base: 6000, titleRounds: 5, strength: .99 },
-  { name: () => 'World Cage League', title: 'World Champion', base: 50000, titleRounds: 5, strength: 1.1 },
+  { name: c => COUNTRIES[c.me.country].league, title: 'Regional Champion', base: 600, titleRounds: 3, strength: .92 },
+  { name: () => 'Continental Cage Series', title: 'Continental Champion', base: 6000, titleRounds: 5, strength: 1.02 },
+  { name: () => 'World Cage League', title: 'World Champion', base: 50000, titleRounds: 5, strength: 1.12 },
 ];
 const STATS = { speed: 'Speed', power: 'Power', chin: 'Chin', cardio: 'Cardio', grapple: 'Grapple' };
-const CAPS = { speed: 1.3, power: 1.3, chin: .9, cardio: 1.3, grapple: 1.3 };
+const CAPS = { speed: 1.22, power: 1.22, chin: .85, cardio: 1.22, grapple: 1.25 }; // the most training can reach
 
 const careerAge = c => START_AGE + c.months / 12;
 const meIdx = c => c.board.indexOf('me');
 const rankName = i => i === 0 ? 'Champion' : i <= 10 ? `No. ${i}` : 'Unranked';
 const recStr = c => `${c.w}-${c.l}${c.d ? '-' + c.d : ''}`;
+const finishes = c => `${c.kos} KO${c.subs ? ` · ${c.subs} SUB` : ''}`;
 /** What each style level adds up to. levels: { skill: level }. */
 function skillMods(levels) {
   const m = { speed: 0, power: 0, chin: 0, cardio: 0, grapple: 0, reach: 0, punch: 0, kick: 0, ground: 0 };
@@ -1844,16 +2060,17 @@ function genOpp(seed, t, home) {
 /** The opponent with this id at rankings place i (0 champion, 1 to 10 ranked, more: unranked) in league t. */
 function oppDef(c, id, i, t = c.tier) {
   if (id[0] === 'r') return ROSTER[+id.slice(1)];
-  const g = genOpp(+id.slice(1), t, c.me.country), s = TIERS[t].strength + (i === 0 ? .1 : Math.max(0, 11 - i) * .009), j = g.j;
+  const g = genOpp(+id.slice(1), t, c.me.country), s = TIERS[t].strength + (i === 0 ? .12 : Math.max(0, 11 - i) * .011), j = g.j;
   const lv = Math.min(5, 1 + t + (i <= 3 ? 1 : 0));
   return buildDef({ ...g, from: `${COUNTRIES[g.cid].city}, ${COUNTRIES[g.cid].name}`, skills: { [g.style]: lv },
     rec: `${4 + t * 7 + Math.max(0, 11 - i) + g.w}-${g.l + t}`,
     stats: { speed: s + (j[0] - .5) * .16, power: s + (j[1] - .5) * .16, cardio: s + (j[2] - .5) * .16, grapple: s - .08 + (j[3] - .5) * .2, chin: .52 + t * .06 + j[4] * .15 + (i === 0 ? .04 : 0) } });
 }
-/** How well the computer fights: better the higher the league and the ranking. */
+/** How well the computer fights: never Easy in a career; Legend for continental champions and the whole World league. */
 function diffFor(t, i) {
-  const s = t * 3 + (i === 0 ? 2.5 : i <= 3 ? 1.5 : i <= 7 ? .8 : 0);
-  return s < 1.5 ? 'easy' : s < 3.5 ? 'normal' : s < 6.5 ? 'hard' : 'champ';
+  if (t === 0) return i <= 3 ? 'hard' : 'normal';
+  if (t === 1) return i === 0 ? 'champ' : 'hard';
+  return 'champ';
 }
 /** A new opponent for league t, with a name and nickname nobody else in that league has. */
 function newOppId(c, t = c.tier, list = c.board || []) {
@@ -1882,7 +2099,7 @@ function moveTo(b, id, to) { const k = b.indexOf(id); if (k >= 0) b.splice(k, 1)
 function newCareer(me) {
   const c = { v: 2, me, months: 0, money: 2000, loc: me.country, seed: (Math.random() * 2 ** 31) | 0, n: 0, tier: 0,
     stats: { speed: .95, power: .95, chin: .62, cardio: .95, grapple: .9 }, skills: { [COUNTRIES[me.country].skill]: 2 },
-    w: 0, l: 0, d: 0, kos: 0, earned: 0, belts: [], defenses: 0, hurt: 0, offers: null, event: null, fight: null, rival: null, lastEvent: 0, log: [], retired: null,
+    w: 0, l: 0, d: 0, kos: 0, subs: 0, earned: 0, belts: [], defenses: 0, hurt: 0, offers: null, event: null, fight: null, rival: null, lastEvent: 0, log: [], retired: null,
     wl: ROSTER.map((_, i) => i).sort(() => Math.random() - .5) };
   c.board = makeBoard(c, 0);
   addLog(c, `${me.name} starts out in ${COUNTRIES[me.country].city}, ${COUNTRIES[me.country].name}, aged ${START_AGE}.`);
@@ -1891,7 +2108,11 @@ function newCareer(me) {
 function addLog(c, text) { c.log.unshift(`Age ${Math.floor(careerAge(c))}: ${text}`); c.log.length = Math.min(c.log.length, 30); }
 function loadCareer() {
   const c = Platform.load(CAREER_KEY, null);
-  return c && c.v === 2 && c.me && COUNTRIES[c.me.country] && Array.isArray(c.board) && c.board.includes('me') ? c : null;
+  if (!(c && c.v === 2 && c.me && COUNTRIES[c.me.country] && Array.isArray(c.board) && c.board.includes('me'))) return null;
+  // saves from 1.3 could train past the lower 1.4 limits
+  for (const k of Object.keys(CAPS)) if (c.stats && c.stats[k] > CAPS[k]) c.stats[k] = CAPS[k];
+  c.subs = c.subs || 0;
+  return c;
 }
 function saveCareer() { Platform.save(CAREER_KEY, G.career); }
 
@@ -1913,10 +2134,10 @@ function advance(c, months) {
   return notes;
 }
 /** How much a month of training raises a stat: more at a gym that specialises in it, less with age or when hurt. */
-function trainGain(c, stat, paid) {
+function trainGain(c, stat) {
   const a = careerAge(c), af = a < 25 ? 1.25 : a < 31 ? 1 : a < 34 ? .6 : a < 37 ? .35 : .15;
-  const spec = paid && COUNTRIES[c.loc].gym.includes(stat) ? 1.6 : 1, cap = CAPS[stat], v = c.stats[stat];
-  const g = (stat === 'chin' ? .016 : .03) * (paid ? 1 : .45) * spec * af * (c.hurt ? .5 : 1) * clamp((cap - v) / .35, .25, 1);
+  const spec = COUNTRIES[c.loc].gym.includes(stat) ? 1.6 : 1, cap = CAPS[stat], v = c.stats[stat];
+  const g = (stat === 'chin' ? .014 : .025) * spec * af * (c.hurt ? .5 : 1) * clamp((cap - v) / .35, .25, 1);
   return Math.max(0, Math.min(cap - v, g));
 }
 const skillCost = (c, L) => COUNTRIES[c.loc].fee * 3 * (L + 1);
@@ -1970,7 +2191,7 @@ function careerAfterFight(res, o = {}) {
   const b = c.board, t = c.tier, i0 = meIdx(c), name = f.name || 'your opponent';
   let oi = b.indexOf(f.id), world = false;
   const lines = [];
-  if (res === 'win') { c.w++; if (o.ko) c.kos++; } else if (res === 'loss') c.l++; else c.d++;
+  if (res === 'win') { c.w++; if (/^Submission/.test(o.method || '')) c.subs = (c.subs || 0) + 1; else if (o.ko) c.kos++; } else if (res === 'loss') c.l++; else c.d++;
   let pay = f.purse + (res === 'win' ? f.win : 0);
   if (res === 'win' && o.ko && (o.round === 1 || /Spinning|Flying|Leaping/.test(o.method || ''))) { pay += Math.round(f.purse / 2); lines.push(`Performance bonus +${cash(f.purse / 2)}.`); }
   if (o.forfeit) pay = 0;
@@ -2031,7 +2252,7 @@ function careerEvent() {
     sponsor: [`A sponsor wants you`, `A sports drink brand offers ${cash(e.amount)} to wear their logo. The photo shoot and adverts take a month.`,
       [[`Sign (+${cash(e.amount)}, a month passes)`, () => { c.money += e.amount; c.earned += e.amount; advance(c, 1); done(`Signed a sponsor deal for ${cash(e.amount)}.`); }], ['No thanks', () => done()]]],
     invite: [`Invitation from ${where?.name}`, `A famous gym in ${where?.city} saw your fights and invites you for a free month of training (${where?.gym.map(s => STATS[s]).join(' and ')}).`,
-      [[`Fly to ${where?.city} (free)`, () => { c.loc = e.to; const s = rpick(where.gym), g = trainGain(c, s, true); c.stats[s] += g; advance(c, 1); done(`Free training camp in ${where.city}: ${STATS[s]} +${Math.round(g * 100)}.`); }], ['Stay where you are', () => done()]]],
+      [[`Fly to ${where?.city} (free)`, () => { c.loc = e.to; const s = rpick(where.gym), g = trainGain(c, s); c.stats[s] += g; advance(c, 1); done(`Free training camp in ${where.city}: ${STATS[s]} +${Math.round(g * 100)}.`); }], ['Stay where you are', () => done()]]],
     injury: ['Hurt in training', 'You tweaked your knee sparring. You can rest it, or keep training on it and risk making it worse.',
       [['Rest a month (heals)', () => { c.hurt = 0; advance(c, 1); done('Rested an injured knee.'); }], ['Train through it', () => { c.hurt = Math.min(4, c.hurt + 2); done('Trained on an injured knee.'); }]]],
     callout: [`${opp?.name} calls you out`, `${opp?.name} "${opp?.nick}" (${rankName(c.board.indexOf(e.id))}) says you are scared of them. Accept and a grudge match (1.5× pay) appears in your fight offers.`,
@@ -2075,14 +2296,14 @@ function careerHub() {
   const belts = c.belts.length ? ` · Belts: ${c.belts.map(x => TIERS[x.t].title.split(' ')[0]).join(', ')}` : '';
   careerView(`<div class="cv-head"><h2>${esc(c.me.name)} <i>"${esc(c.me.nick)}"</i></h2>
       <p>Age ${Math.floor(a)} · ${cash(c.money)} · training in ${here.city}, ${here.name}</p>
-      <p><b>${recStr(c)}</b> (${c.kos} KO) · ${rankName(i)} in the <b>${esc(TIERS[c.tier].name(c))}</b>${belts}${c.defenses ? ` · ${c.defenses} title defence${c.defenses > 1 ? 's' : ''}` : ''}</p>
+      <p><b>${recStr(c)}</b> (${finishes(c)}) · ${rankName(i)} in the <b>${esc(TIERS[c.tier].name(c))}</b>${belts}${c.defenses ? ` · ${c.defenses} title defence${c.defenses > 1 ? 's' : ''}` : ''}</p>
       ${c.hurt ? `<p class="warn">Hurt: ${c.hurt} month${c.hurt > 1 ? 's' : ''} of rest to heal. Fighting hurt wears your chin down twice as fast.</p>` : ''}
       ${a >= 37 ? `<p class="warn">${RETIRE_AGE - Math.floor(a)} year${RETIRE_AGE - Math.floor(a) > 1 ? 's' : ''} until you must retire.</p>` : ''}</div>
     <div class="cv-cols"><div>${bar('Speed', d.speed)}${bar('Power', d.power)}${bar('Chin', d.chin, .35)}${bar('Cardio', d.cardio)}${bar('Grapple', d.grapple)}${bar('Reach', d.reach)}</div>
       <div><div class="sk-title">Styles</div>${skills}</div></div>
     <div class="cv-acts">
       <button class="primary" id="c-fight">Fight<small>${c.offers.filter(o => o.kind !== 'moveup').length} offers</small></button>
-      <button id="c-train">Train<small>${here.gym.map(s => STATS[s]).join(' & ')} best here</small></button>
+      <button id="c-train">Train<small>${cash(here.fee)} a month · ${here.gym.map(s => STATS[s]).join(' & ')} best here</small></button>
       <button id="c-learn">${lv >= 5 ? 'Mastered' : 'Learn'} ${SKILLS[sk].name}<small>${lv >= 5 ? 'level 5 of 5' : `level ${lv + 1} · ${cash(skillCost(c, lv))} · 2 months`}</small></button>
       <button id="c-fly">Fly somewhere<small>train other styles</small></button>
       <button id="c-rest">Rest<small>1 month${c.hurt ? ', heals' : ''}</small></button>
@@ -2135,21 +2356,21 @@ function careerOffers() {
 function careerTrain() {
   const c = G.career, here = COUNTRIES[c.loc];
   const row = k => {
-    const gym = trainGain(c, k, true), alone = trainGain(c, k, false), full = c.stats[k] >= CAPS[k] - .001;
+    const gym = trainGain(c, k), full = c.stats[k] >= CAPS[k] - .001;
     return `<div class="trow"><span><b>${STATS[k]}</b>${here.gym.includes(k) ? ' <span class="tag">best here</span>' : ''}</span>
-      ${full ? '<small>at your peak</small>' : `<button data-g="${k}" ${c.money < here.fee ? 'disabled' : ''}>Gym +${Math.max(1, Math.round(gym * 100))} · ${cash(here.fee)}</button><button data-a="${k}">Alone +${Math.max(1, Math.round(alone * 100))} · free</button>`}</div>`;
+      ${full ? '<small>at your peak</small>' : `<button data-g="${k}" ${c.money < here.fee ? 'disabled' : ''}>Train +${Math.max(1, Math.round(gym * 100))} · ${cash(here.fee)}</button>`}</div>`;
   };
-  careerView(`<h2>Train in ${here.city}</h2><p>A month of training. Younger fighters improve faster; after 30 it gets harder${c.hurt ? ', and training hurt halves the gain' : ''}. You have ${cash(c.money)}.</p>
+  careerView(`<h2>Train in ${here.city}</h2><p>A month at a gym here: ${cash(here.fee)}. Younger fighters improve faster; after 30 it gets harder${c.hurt ? ', and training hurt halves the gain' : ''}. You have ${cash(c.money)}.</p>
+    ${c.money < here.fee ? '<p class="warn">Not enough money for the gym: take a fight first.</p>' : ''}
     ${Object.keys(STATS).map(row).join('')}<div><button id="c-back">Back</button></div>`);
-  const train = (k, paid) => {
-    const g = trainGain(c, k, paid);
-    if (paid) c.money -= here.fee;
-    c.stats[k] += g; advance(c, 1);
-    addLog(c, `Trained ${STATS[k].toLowerCase()}${paid ? ` at a gym in ${here.city}` : ' alone'}: +${Math.max(1, Math.round(g * 100))}.`);
+  const train = k => {
+    if (c.money < here.fee) return;
+    const g = trainGain(c, k);
+    c.money -= here.fee; c.stats[k] += g; advance(c, 1);
+    addLog(c, `Trained ${STATS[k].toLowerCase()} at a gym in ${here.city}: +${Math.max(1, Math.round(g * 100))}.`);
     maybeEvent(c, 'train'); saveCareer(); careerScreen();
   };
-  screen.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { if (c.money >= here.fee) train(b.dataset.g, true); });
-  screen.querySelectorAll('[data-a]').forEach(b => b.onclick = () => train(b.dataset.a, false));
+  screen.querySelectorAll('[data-g]').forEach(b => b.onclick = () => train(b.dataset.g));
   $('#c-back').onclick = careerHub;
 }
 function careerLearn() {
@@ -2195,7 +2416,7 @@ function careerRankings() {
 /** How a career is remembered. */
 function legacy(c) {
   // Careers have no fight limit, so titles and title defences count for much more than the number of wins.
-  const s = Math.max(0, c.w + c.kos * .5 - c.l * .3 + c.belts.reduce((n, x) => n + [6, 15, 40][x.t], 0) + (c.defTotal || 0) * 6 + c.earned / 500000);
+  const s = Math.max(0, c.w + (c.kos + (c.subs || 0)) * .5 - c.l * .3 + c.belts.reduce((n, x) => n + [6, 15, 40][x.t], 0) + (c.defTotal || 0) * 6 + c.earned / 500000);
   return [s, s < 25 ? 'Journeyman' : s < 60 ? 'Contender' : s < 130 ? 'Champion' : s < 230 ? 'Legend' : 'Greatest of All Time'];
 }
 function careerEnd() {
@@ -2207,7 +2428,7 @@ function careerEnd() {
     c.retired.saved = true; saveCareer();
   }
   careerView(`<h2>${c.retired.why === 'age' ? `Retired at ${RETIRE_AGE}` : `Retired at ${Math.floor(careerAge(c))}`}</h2>
-    <p><b>${esc(c.me.name)} "${esc(c.me.nick)}"</b>: ${recStr(c)} (${c.kos} KO) · ${c.belts.length ? c.belts.map(x => TIERS[x.t].title).join(', ') : 'no belts'} · earned ${cash(c.earned)}</p>
+    <p><b>${esc(c.me.name)} "${esc(c.me.nick)}"</b>: ${recStr(c)} (${finishes(c)}) · ${c.belts.length ? c.belts.map(x => TIERS[x.t].title).join(', ') : 'no belts'} · earned ${cash(c.earned)}</p>
     <p>Legacy: <b class="gold">${title}</b> (${Math.round(score)} points)</p>
     <h3>Hall of Fame</h3><div class="ladder">${hof.map(h => `<div class="rung"><span class="rk">${esc(h.title)}</span><span class="nm">${esc(h.name)} <i>"${esc(h.nick)}" · ${esc(h.rec)} · ${h.belts} belt${h.belts === 1 ? '' : 's'}</i></span><span class="st">${h.age}</span></div>`).join('')}</div>
     <div><button class="primary" id="c-new">Start a new career</button><button id="c-menu">Main menu</button></div>`);
@@ -2288,7 +2509,10 @@ const controlsHTML = () => TOUCH ? `
     <span><b>HOOK / UPPER</b></span><span>Power punches</span>
     <span><b>BODY</b></span><span>Body shot</span>
     <span><b>L.KICK / H.KICK</b></span><span>Leg kick / Head kick</span>
-    <span><b>TD</b></span><span>Takedown · escape · stand up</span>
+    <span><b>COMBO</b></span><span>Three-punch combo</span>
+    <span><b>TD</b></span><span>Takedown · on top: improve position · on your back: escape</span>
+    <span><b>SUB</b></span><span>Submission on the ground (arm bar, choke)</span>
+    <span><b>hold away on top</b></span><span>Stand back up</span>
     <span><b>toward + CROSS / UPPER</b></span><span>Leaping punch / Flying knee</span>
     <span><b>away + HOOK / H.KICK</b></span><span>Spinning back fist / Spinning heel kick</span>
     <span><b>II</b></span><span>Pause</span>
@@ -2301,7 +2525,10 @@ const controlsHTML = () => TOUCH ? `
     <span><kbd>U</kbd> / <kbd>I</kbd></span><span>Hook / Uppercut</span>
     <span><kbd>H</kbd></span><span>Body shot</span>
     <span><kbd>L</kbd> / <kbd>O</kbd></span><span>Leg kick / Head kick</span>
-    <span><kbd>T</kbd></span><span>Takedown · escape · stand up</span>
+    <span><kbd>N</kbd></span><span>Three-punch combo</span>
+    <span><kbd>T</kbd></span><span>Takedown · on top: improve position · on your back: escape</span>
+    <span><kbd>G</kbd></span><span>Submission on the ground (arm bar, choke)</span>
+    <span>hold away on top</span><span>Stand back up</span>
     <span>toward + <kbd>K</kbd> / <kbd>I</kbd></span><span>Leaping punch / Flying knee</span>
     <span>away + <kbd>U</kbd> / <kbd>O</kbd></span><span>Spinning back fist / Spinning heel kick</span>
     <span><kbd>M</kbd></span><span>Sound on or off</span>
@@ -2313,8 +2540,9 @@ const howtoHTML = () => `
   <div class="howto">
     <div><h3>Striking</h3>
       <p>Get in range and jab ${K('J', 'JAB')} to find your distance, then follow with a cross ${K('K', 'CROSS')}.</p>
-      <p>Press the next punch as the last one lands to chain combos, like ${K('J', 'JAB')} ${K('K', 'CROSS')} ${K('U', 'HOOK')}.</p>
-      <p>Hooks and uppercuts hit hardest but are slow. Head kicks can end a fight, but they leave you open.</p>
+      <p>Press the next punch as the last one lands to chain combos, like ${K('J', 'JAB')} ${K('K', 'CROSS')} ${K('U', 'HOOK')}, or press ${K('N', 'COMBO')} for a three-punch combo in one go.</p>
+      <p>Hooks and uppercuts hit hardest but are slow. Head kicks can end a fight, but they are slow to throw and leave you open.</p>
+      <p>A fighter's power, chin, speed, cardio and grappling all count: a big puncher hurts more, a good chin takes more, good cardio tires less.</p>
       <p>A strike that lands while your opponent is throwing is a <b>counter</b> and does 40% more damage.</p></div>
     <div><h3>Specials</h3>
       <p>Landing strikes fills your <b>momentum</b> meter: three gold bars under stamina. Specials spend it, and they smash straight through a block.</p>
@@ -2329,11 +2557,12 @@ const howtoHTML = () => `
       <p><b>Head</b> damage rocks, knocks down and knocks out. <b>Body</b> shots drain stamina. <b>Leg</b> kicks slow a fighter down.</p>
       <p>Every strike costs stamina. When the bar is low you punch slower and softer, so back off to recover.</p></div>
     <div><h3>Grappling</h3>
-      <p>${K('T', 'TD')} shoots a takedown. It works best against a tired or hurt opponent, or when you catch a kick.</p>
-      <p>On top, any strike button throws ground and pound. ${K('T', 'TD')} stands you back up.</p>
-      <p>On your back, tap ${K('T', 'TD')} fast to fill the escape bar, or hold ${K('Space', 'BLOCK')} to cover up.</p></div>
+      <p>${K('T', 'TD')} shoots a takedown. Good wrestlers land more, and it works best on a tired or hurt opponent or when you catch a kick. A stuffed takedown leaves you open.</p>
+      <p>On top you start in the guard. ${K('T', 'TD')} passes to mount, then takes the back. Any strike button throws ground and pound, harder from better positions. Hold away to stand up.</p>
+      <p>${K('G', 'SUB')} goes for a submission: an arm bar from mount, a rear-naked choke from the back, or an arm bar from the bottom of the guard. Mash ${K('G', 'SUB')} to finish it. A full bar is a tap out.</p>
+      <p>On your back, tap ${K('T', 'TD')} fast to escape (good grapplers sometimes sweep to the top), or hold ${K('Space', 'BLOCK')} to cover up. Mash ${K('T', 'TD')} to get out of a submission.</p></div>
     <div><h3>Winning</h3>
-      <p>Win by KO or TKO, or on the judges' scorecards when time runs out. Judges score each round 10-9 on damage, clean strikes, takedowns and control. A dominant round is 10-8.</p>
+      <p>Win by KO, TKO or submission, or on the judges' scorecards when time runs out. Judges score each round 10-9 on damage, clean strikes, takedowns and control. A dominant round is 10-8.</p>
       <p>In <b>Career</b>, make your own fighter, train, fly to other countries to learn their styles, and climb from your local league to the world title before you get too old.</p></div>
   </div>
   <h3>Controls</h3>${controlsHTML()}`;
@@ -2565,7 +2794,8 @@ const NET = {
   fingerprint(s = G) {
     if (!s.f1 || !s.f2) return 0;
     let h = 0;
-    for (const f of [s.f1, s.f2]) for (const v of [f.x, f.head, f.body, f.legs, f.stam, f.meter]) h = (h * 31 + Math.round(v * 100)) | 0;
+    const P = { guard: 1, mount: 2, back: 3 };
+    for (const f of [s.f1, s.f2]) for (const v of [f.x, f.head, f.body, f.legs, f.stam, f.meter, P[f.pos] || 0, f.sub ? f.sub.prog : 0]) h = (h * 31 + Math.round(v * 100)) | 0;
     return (h * 31 + Math.round(s.time * 60)) | 0;
   },
   onInput(m) {
@@ -2641,7 +2871,7 @@ async function netConnect(room, me) {
 async function netOpen(c, room, me) {
   // An old copy of this room that never finished closing would be handed back instead of a new one:
   // start a fresh connection in that case.
-  if (netConnect.client?.getChannels().some(x => x.topic === `realtime:cage3:${room}`)) {
+  if (netConnect.client?.getChannels().some(x => x.topic === `realtime:cage4:${room}`)) {
     try { netConnect.client.realtime.disconnect(); } catch (_) {}
     netConnect.client = null;
   }
@@ -2652,7 +2882,7 @@ async function netOpen(c, room, me) {
   const client = netConnect.client;
   // A connection that is shutting down ignores new rooms until it has closed (a tenth of a second).
   for (let i = 0; i < 10 && client.realtime.isDisconnecting?.(); i++) await new Promise(r => setTimeout(r, 50));
-  const ch = client.channel(`cage3:${room}`, { config: { broadcast: { self: false }, presence: { key: me.peer } } });
+  const ch = client.channel(`cage4:${room}`, { config: { broadcast: { self: false }, presence: { key: me.peer } } });
   // Anything that arrives before the room has attached its handlers is kept and handed over, not lost
   // (a joining player's first member list often arrives while it is still connecting).
   let queued = [], lastList = null, meta = { ...me };
@@ -2692,7 +2922,7 @@ async function netOpen(c, room, me) {
   };
 }
 function localTransport(room, me) {
-  const bc = new BroadcastChannel(`cage3:${room}`), seen = new Map();
+  const bc = new BroadcastChannel(`cage4:${room}`), seen = new Map();
   let onMsg = () => {}, onMem = () => {}, meta = { ...me };
   // Tests only: ?lag=ms&jitter=ms delays every message like a home internet connection (in order, so a late
   // message holds up the ones behind it, as on the real server).
@@ -2846,7 +3076,7 @@ const Online = {
    *  half of a key pair and the other's public half), so nobody else in the room can sign your messages. */
   keyFor(m) {
     if (!this.keyCache.has(m.peer)) {
-      const mine = this.keys.privateKey, info = TEXT.encode(`cage3|${this.roomName}|${[this.me.peer, m.peer].sort().join('|')}`);
+      const mine = this.keys.privateKey, info = TEXT.encode(`cage4|${this.roomName}|${[this.me.peer, m.peer].sort().join('|')}`);
       this.keyCache.set(m.peer, (async () => {
         const pub = await crypto.subtle.importKey('raw', unb64(m.pk), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
         const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, mine, 256);
