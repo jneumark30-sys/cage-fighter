@@ -58,6 +58,42 @@
   .ladder .rung { margin:0; }
   .rung.done { opacity:.55; }
   .rung.next { outline:2px solid var(--accent); }
+  /* career screens: menu on the right, your fighter in the cage on the left */
+  .overlay.career { justify-content:flex-end; background:linear-gradient(270deg, rgba(3,4,8,.92), rgba(3,4,8,.55) 52%, rgba(3,4,8,0) 72%); padding-right:2%; }
+  .overlay.career .box { max-width:min(600px,62%); text-align:left; }
+  .overlay.career h2 i { color:var(--gold); font-style:normal; font-size:.7em; }
+  .overlay.career .card { width:clamp(120px,17vw,170px); }
+  .overlay.career .cgrid .card { width:clamp(104px,10.6vw,134px); }
+  .cv-cols { display:grid; grid-template-columns:1.2fr 1fr; gap:6px 18px; margin:8px 0; }
+  .cv-cols .stat { font-size:11px; } .cv-cols .stat span { width:50px; }
+  .sk-title { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; }
+  .sk { display:flex; justify-content:space-between; font-size:12px; color:var(--ink); } .sk b { color:var(--gold); letter-spacing:1px; font-weight:400; }
+  .cv-acts { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:8px 0; }
+  .cv-acts button { margin:0; display:flex; flex-direction:column; align-items:flex-start; text-align:left; padding:8px 10px; }
+  .cv-acts button small, .of-r small { font-weight:500; font-size:11px; opacity:.75; }
+  .cv-log { font-size:11px; color:var(--muted); border-top:1px solid #2a2f3d; padding-top:6px; margin:6px 0; }
+  .warn { color:#ffb86b; }
+  .offer { display:flex; justify-content:space-between; gap:10px; align-items:center; background:#171b26; border-radius:10px; padding:8px 12px; margin:6px 0; font-size:13px; }
+  .offer i { color:var(--gold); font-style:normal; } .offer small { color:var(--muted); }
+  .offer.up { outline:1px solid var(--gold); }
+  .fly { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:6px 0; }
+  .fly .offer { margin:0; flex-direction:column; align-items:stretch; justify-content:space-between; padding:6px 10px; }
+  .fly .offer button { margin:4px 0 0; padding:5px 10px; font-size:13px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .of-r { display:flex; flex-direction:column; align-items:flex-end; text-align:right; gap:2px; }
+  .tag { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#1a1205; background:var(--gold); border-radius:999px; padding:2px 8px; }
+  .trow { display:flex; align-items:center; justify-content:space-between; gap:6px; background:#171b26; border-radius:10px; padding:4px 10px; margin:4px 0; font-size:13px; }
+  .trow button { font-size:12px; padding:6px 10px; margin:2px; }
+  .crow { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:5px 0; font-size:13px; }
+  .crow label { display:flex; flex-direction:column; font-size:11px; color:var(--muted); }
+  .crow input { font:700 15px system-ui; width:170px; border-radius:8px; border:2px solid #3a4152; background:#171b26; color:#fff; padding:5px 8px; user-select:text; -webkit-user-select:text; }
+  .crow .cl { width:78px; color:var(--muted); font-size:12px; }
+  .crow button { margin:0; padding:5px 10px; font-size:12px; }
+  .crow small { color:var(--muted); font-size:11px; }
+  .sws { display:flex; flex-wrap:wrap; gap:4px; }
+  .sw { width:22px; height:22px; border-radius:50%; border:2px solid #3a4152; cursor:pointer; }
+  .sw.on { border-color:#fff; box-shadow:0 0 0 2px var(--gold); }
+  .opts { display:flex; flex-wrap:wrap; gap:4px; }
   .rung.title { background:linear-gradient(90deg,#3d3010,#171b26); }
   .rung .rk { color:var(--gold); font-weight:800; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   .rung .nm i { color:var(--muted); font-style:normal; font-size:12px; }
@@ -321,7 +357,7 @@ function tryHit(p, o, m, a) {
   a.hit = true;
   const hx = p.x + p.f * Math.min(dist - 18, 80);
   const hy = GROUND - (m.zone === 'head' ? 198 : m.zone === 'body' ? 140 : 50);
-  let dmg = m.dmg * p.def.power * (.55 + .45 * clamp(p.stam / 100, 0, 1));
+  let dmg = m.dmg * p.def.power * (m.kind === 'kick' ? p.def.kick || 1 : m.kind === 'punch' ? p.def.punch || 1 : 1) * (.55 + .45 * clamp(p.stam / 100, 0, 1));
   let blocked = false, partial = 1;
   if (o.blocking && o.hitstun <= 0) {
     if (o.low) blocked = m.zone !== 'head';
@@ -441,7 +477,7 @@ function updateGround(p, o, inp) {
     if (p.buf && p.buf.n === 'td') {
       p.buf = null;
       if (!p.blocking) {
-        p.escape += 7.5 * (p.def.grapple / o.def.grapple) * (.55 + .45 * p.stam / 100) * (p.stun ? .5 : 1);
+        p.escape += 7.5 * (p.def.grapple / o.def.grapple) * ((p.def.ground || 1) / (o.def.ground || 1)) * (.55 + .45 * p.stam / 100) * (p.stun ? .5 : 1);
         p.stam = Math.max(0, p.stam - 2);
       }
     }
@@ -466,7 +502,7 @@ function updateGround(p, o, inp) {
 }
 
 function gnpHit(p, o) {
-  let dmg = MOVES.gnp.dmg * p.def.power * (.55 + .45 * p.stam / 100) * (o.blocking ? .3 : 1) * (o.stun ? 1.3 : 1);
+  let dmg = MOVES.gnp.dmg * p.def.power * (p.def.ground || 1) * (.55 + .45 * p.stam / 100) * (o.blocking ? .3 : 1) * (o.stun ? 1.3 : 1);
   const hx = o.x - o.f * 195, hy = GROUND - 20;
   o.head = Math.max(0, o.head - dmg * (1.25 - o.def.chin * .5) * .38);
   o.escape = Math.max(0, o.escape - (o.blocking ? 1 : 6));
@@ -543,8 +579,8 @@ function aiInput(p, o) {
     if (ai.plan === 'attack' && !ai.queue.length) {
       if (p.meter >= 67 && rand() < .3 * D.aggr) ai.queue = [pick(['knee', 'spinkick'])];
       else if (p.meter >= 34 && rand() < .22 * D.aggr) ai.queue = pick([['superman'], ['backfist'], ['jab', 'superman'], ['jab', 'backfist']]).slice();
-      else if (rand() < .1 * p.def.grapple * D.td && o.stam < 70 + p.def.grapple * 20) ai.queue = ['td'];
-      else ai.queue = (o.stun > 0 ? pick([['jab', 'cross', 'hook'], ['cross', 'hook', 'upper'], ['hook', 'cross'], ['highkick']]) : pick(COMBOS)).slice();
+      else if (rand() < .1 * p.def.grapple * D.td * (p.def.td || 1) && o.stam < 70 + p.def.grapple * 20) ai.queue = ['td'];
+      else ai.queue = (o.stun > 0 ? pick([['jab', 'cross', 'hook'], ['cross', 'hook', 'upper'], ['hook', 'cross'], ['highkick']]) : pick(p.def.combos || COMBOS)).slice();
     }
   }
   if (ai.queue.length) {
@@ -1099,6 +1135,8 @@ function shownFighters() { return G.state === 'replay' && G.rp ? [G.rp.a, G.rp.b
 // The camera frames both fighters, pushes in when they close distance and punches in on big shots.
 function updateCamera() {
   const c = G.cam, [A, B] = shownFighters();
+  // Career screens frame your fighter on the left, beside the menu.
+  if (G.camHold && G.state === 'select') { const h = G.camHold; c.x = lerp(c.x, h.x, .15); c.y = lerp(c.y, h.y, .15); c.z = lerp(c.z, h.z, .15); return; }
   if (!A || !B) return;
   const cx = p => (p.ko || p.ground === 'bottom') ? p.x - p.f * 100 * (p.fallT || 0) : p.x;
   const spread = Math.abs(cx(A) - cx(B));
@@ -1317,7 +1355,7 @@ function taleOfTape(age) {
 }
 function drawWalkout() {
   letterbox(54);
-  const label = G.titleFight ? 'WORLD TITLE FIGHT' : G.mode === 'career' ? 'ROAD TO THE BELT' : 'MAIN EVENT';
+  const label = G.fightLabel || (G.titleFight ? 'WORLD TITLE FIGHT' : 'MAIN EVENT');
   ctx.textAlign = 'center'; ctx.fillStyle = '#f4c542'; ctx.font = '800 14px system-ui,sans-serif';
   ctx.fillText(`${label} · ${G.rounds} ROUNDS`, W / 2, 33);
   const t = G.woT;
@@ -1367,6 +1405,7 @@ function render() {
   }
   for (const p of G.parts) if (p.stain) { ctx.fillStyle = 'rgba(140,15,20,.55)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, Math.PI * 2); ctx.fill(); }
   if (A && B) [A, B].sort((a, b) => (b.ground === 'bottom' || b.ko) - (a.ground === 'bottom' || a.ko)).forEach(drawFighter);
+  else if (A) drawFighter(A);
   for (const p of G.parts) {
     if (p.stain) continue;
     if (p.conf) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color; ctx.fillRect(-p.r, -p.r * .4, p.r * 2, p.r * .8); ctx.restore(); continue; }
@@ -1465,7 +1504,7 @@ function fightTick() {
 function idleTick() {
   if (!G.f1) return;
   for (const [p, o] of [[G.f1, G.f2], [G.f2, G.f1]]) {
-    if (p.ko || p.ground) continue;
+    if (!p || !o || p.ko || p.ground) continue;
     p.act = null; p.blocking = false; p.vx = 0; p.f = o.x > p.x ? 1 : -1;
   }
 }
@@ -1546,9 +1585,11 @@ function replayTick() {
 
 // ---------- fight setup ----------
 function newFight() {
-  G.f1 = new Fighter(ROSTER[G.p1], 290, 1, false);
-  G.f2 = new Fighter(ROSTER[G.p2], 670, -1, true);
-  if (G.titleFight) { if (G.mode === 'career' && G.career && G.career.champ) G.f1.belt = true; else G.f2.belt = true; }
+  // A career fight uses your own fighter and its opponent (G.def1, G.def2); other modes use the roster.
+  G.f1 = new Fighter(G.def1 || ROSTER[G.p1], 290, 1, false);
+  G.f2 = new Fighter(G.def2 || ROSTER[G.p2], 670, -1, true);
+  G.camHold = null;
+  if (G.titleFight) { if (G.mode === 'career' && G.career && meIdx(G.career) === 0) G.f1.belt = true; else G.f2.belt = true; }
   G.round = 1; G.hintSeen = {}; G.cards = [[], [], []]; G.over = null; G.parts = []; G.texts = []; G.callouts = []; G.hype = .2;
   startWalkout();
 }
@@ -1640,10 +1681,7 @@ function showResult() {
   let newChamp = false;
   if (G.mode === 'career' && G.career && !o.counted) {
     o.counted = true;
-    const c = G.career;
-    if (won) { c.w++; if (!c.champ) { c.beaten++; if (c.beaten >= LADDER.length) { c.champ = true; newChamp = true; } } }
-    else if (o.winner) careerLoss();
-    saveCareer();
+    newChamp = careerAfterFight(won ? 'win' : o.winner ? 'loss' : 'draw', o).world;
   }
   if (o.winner) say(`And the winner, by ${o.method.replace(/ \(.*\)/, '')}, ${o.winner.def.name}!`);
   if (newChamp) return championCeremony();
@@ -1676,7 +1714,7 @@ function showResult() {
       ${row('Knockdowns', f1.stats.kd, f2.stats.kd)}
     </table>
     ${cards}
-    ${career ? `<p>Career record ${c.w}-${c.l}</p>` : ''}
+    ${career ? `<p>${esc(c.note || '')}</p>` : ''}
     <div>${online ? '<button class="primary" id="room">Back to the room</button>' : career ? '<button class="primary" id="cont">Continue</button>' : '<button class="primary" id="rematch">Rematch</button><button id="again">New matchup</button>'}<button id="menu">Main menu</button></div>`);
   if (online) $('#room').onclick = () => Online.showRoom(true); // no ad here: the other player may start the rematch
   else if (career) $('#cont').onclick = afterFight(careerScreen);
@@ -1690,88 +1728,552 @@ function championCeremony() {
   sfx.crowd(); sfx.cheer();
   say(`We have a new world champion! ${G.f1.def.name}!`);
   show(`<h2 class="gold">UNDISPUTED CHAMPION</h2>
-    <p>${G.f1.def.name} "${G.f1.def.nick}" wins the world title by ${G.over.method} · career record ${G.career.w}-${G.career.l}</p>
+    <p>${esc(G.f1.def.name)} "${esc(G.f1.def.nick)}" wins the world title by ${G.over.method} · career record ${recStr(G.career)}</p>
     <div><button class="primary" id="cont">Continue</button><button id="menu">Main menu</button></div>`, 'side');
   $('#cont').onclick = afterFight(careerScreen);
   $('#menu').onclick = afterFight(titleScreen);
   Platform.happytime();
 }
 
-// ---------- career: Road to the Belt ----------
-const CAREER_KEY = 'career.v1';
-const LADDER = [
-  { rank: 'No. 5 Contender', diff: 'easy', rounds: 3 },
-  { rank: 'No. 4 Contender', diff: 'normal', rounds: 3 },
-  { rank: 'No. 3 Contender', diff: 'normal', rounds: 3 },
-  { rank: 'No. 1 Contender', diff: 'hard', rounds: 3 },
-  { rank: 'Champion', diff: 'champ', rounds: 5 },
+// ---------- career: make your own fighter and fight until you are too old ----------
+// One save (career.v2): who you are, stats and skills, age, money, where you train, the rankings of the league
+// you fight in, the fight offers on the table and what happened so far. Retired fighters go to the Hall of Fame.
+const CAREER_KEY = 'career.v2', HOF_KEY = 'career.hof', START_AGE = 20, RETIRE_AGE = 40;
+const esc = s => String(s ?? '').replace(/[<>&"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const cash = n => '$' + Math.round(n).toLocaleString('en-US');
+const feetIn = h => `${Math.floor(h / 12)}'${h % 12}"`;
+const rpick = a => a[(Math.random() * a.length) | 0];
+
+/** Fighting styles, learned at a gym in their home country (levels 0 to 5). Each level adds a little. */
+const SKILLS = {
+  wrestling:  { name: 'Wrestling',  what: 'takedowns, top control and cardio', per: { grapple: .07, cardio: .02 }, td: 2.2 },
+  bjj:        { name: 'Jiu-jitsu',  what: 'escaping and controlling on the ground', per: { grapple: .04, ground: .12 }, td: 1.6 },
+  boxing:     { name: 'Boxing',     what: 'punch power and hand speed', per: { punch: .05, speed: .015 },
+    combos: [['jab'], ['jab', 'jab'], ['jab', 'cross'], ['jab', 'cross', 'hook'], ['cross', 'hook'], ['jab', 'upper'], ['body', 'hook'], ['hook', 'cross']] },
+  muaythai:   { name: 'Muay Thai',  what: 'kicks, knees and a hard chin', per: { kick: .05, chin: .015 },
+    combos: [['lowkick'], ['jab', 'lowkick'], ['highkick'], ['jab', 'cross', 'lowkick'], ['body', 'lowkick'], ['cross', 'highkick'], ['jab', 'cross']] },
+  kickboxing: { name: 'Kickboxing', what: 'punch and kick combinations', per: { kick: .03, punch: .03 },
+    combos: [['jab', 'cross', 'lowkick'], ['jab', 'highkick'], ['lowkick'], ['hook', 'cross'], ['jab', 'cross'], ['jab', 'cross', 'hook']] },
+  karate:     { name: 'Karate',     what: 'speed and fighting from a distance', per: { speed: .025, reach: .01 },
+    combos: [['jab'], ['jab', 'cross'], ['highkick'], ['jab', 'highkick'], ['cross'], ['lowkick']] },
+  taekwondo:  { name: 'Taekwondo',  what: 'kicks, above all to the head', per: { kick: .06 },
+    combos: [['highkick'], ['lowkick', 'highkick'], ['jab', 'highkick'], ['jab', 'cross'], ['lowkick']] },
+};
+const SKINS = ['#f1c9a5', '#e8c4a8', '#d9a77c', '#c68a5e', '#a46a42', '#8d5a3b', '#6b4226', '#4a2e1b'];
+const HAIRS = ['#0d0d0d', '#1b1b1b', '#3b2414', '#7a4b2a', '#a0522d', '#c8a165'];
+const SHORTS = ['#c1121f', '#1d4ed8', '#15803d', '#f59e0b', '#6d28d9', '#0f172a', '#e5e7eb', '#db2777', '#0891b2', '#111111'];
+const TRIMS = ['#ffffff', '#facc15', '#111111', '#ef4444', '#93c5fd'];
+const GLOVES = ['#111111', '#b91c1c', '#1e3a8a', '#e5e7eb', '#f59e0b'];
+const HAIR_STYLES = { short: 'Short', buzz: 'Buzz cut', top: 'Long on top', bald: 'Bald' };
+const BEARDS = { none: 'None', stubble: 'Stubble', full: 'Full', goatee: 'Goatee' };
+const NICKS = ['The Machine', 'Iron', 'The Storm', 'Hurricane', 'Cobra', 'Thunder', 'Bulldog', 'The Surgeon', 'Mountain', 'Tiger', 'Ghost',
+  'Razor', 'The Rock', 'Falcon', 'Steel', 'The Butcher', 'Lionheart', 'Typhoon', 'The Wall', 'Scorpion', 'The Professor', 'Hammerhand',
+  'Mad Dog', 'The Shadow', 'Stone', 'Comet', 'The Fox', 'Avalanche', 'Venom', 'Diesel'];
+/** Where a career can start and where you can fly to train. gym: the two stats its gym trains best. */
+const COUNTRIES = {
+  dag: { name: 'Dagestan', city: 'Makhachkala', skill: 'wrestling', gym: ['grapple', 'cardio'], fee: 400, area: 'eu', league: 'Caucasus Fight League',
+    skins: [0, 1, 2, 3], hairs: [0, 1, 2], first: ['Magomed', 'Abubakar', 'Shamil', 'Zaur', 'Rustam', 'Gadzhi', 'Murad', 'Akhmed', 'Kamil', 'Arsen'],
+    last: ['Gasanov', 'Aliev', 'Omarov', 'Rasulov', 'Kurbanov', 'Saidov', 'Ibragimov', 'Daudov', 'Khalidov', 'Yusupov'] },
+  tha: { name: 'Thailand', city: 'Bangkok', skill: 'muaythai', gym: ['cardio', 'chin'], fee: 300, area: 'as', league: 'Siam Fight League',
+    skins: [2, 3, 4], hairs: [0, 1], first: ['Somchai', 'Anan', 'Kittisak', 'Surachai', 'Prasert', 'Wichai', 'Nattapong', 'Chaiya', 'Thongchai', 'Sakda'],
+    last: ['Srisuk', 'Kaewmanee', 'Boonmee', 'Sombat', 'Phromma', 'Thongdee', 'Rattana', 'Saelim', 'Wongsa', 'Chaiyo'] },
+  bra: { name: 'Brazil', city: 'Rio de Janeiro', skill: 'bjj', gym: ['grapple', 'chin'], fee: 450, area: 'am', league: 'Rio Fight League',
+    skins: [1, 2, 3, 4, 5, 6], hairs: [0, 1, 2, 3], first: ['Rafael', 'Lucas', 'Bruno', 'Marcelo', 'Gustavo', 'Felipe', 'Rodrigo', 'André', 'Vinícius', 'Mateus'],
+    last: ['Duarte', 'Campos', 'Farias', 'Rezende', 'Peixoto', 'Siqueira', 'Fontes', 'Braga', 'Valadares', 'Coutinho'] },
+  mex: { name: 'Mexico', city: 'Guadalajara', skill: 'boxing', gym: ['power', 'chin'], fee: 350, area: 'am', league: 'Mexico Fight League',
+    skins: [2, 3, 4, 5], hairs: [0, 1, 2], first: ['Alejandro', 'Luis', 'Javier', 'Miguel', 'Ricardo', 'Fernando', 'Raúl', 'Héctor', 'Eduardo', 'Óscar'],
+    last: ['Navarro', 'Cervantes', 'Salazar', 'Ibarra', 'Montes', 'Rosales', 'Orozco', 'Delgado', 'Fuentes', 'Galindo'] },
+  ned: { name: 'Netherlands', city: 'Amsterdam', skill: 'kickboxing', gym: ['power', 'speed'], fee: 600, area: 'eu', league: 'Dutch Fight League',
+    skins: [0, 1, 2, 5, 6], hairs: [2, 3, 4, 5], first: ['Daan', 'Joris', 'Bram', 'Sven', 'Ruben', 'Thijs', 'Niels', 'Jasper', 'Stijn', 'Wouter'],
+    last: ['de Vries', 'Bakker', 'Visser', 'Smit', 'Meijer', 'de Boer', 'Mulder', 'Bos', 'Vos', 'Peters'] },
+  usa: { name: 'USA', city: 'Iowa City', skill: 'wrestling', gym: ['power', 'grapple'], fee: 700, area: 'am', league: 'American Fight League',
+    skins: [0, 1, 2, 3, 4, 5, 6, 7], hairs: [0, 1, 2, 3, 4, 5], first: ['Jake', 'Tyler', 'Cody', 'Brandon', 'Kyle', 'Derek', 'Austin', 'Logan', 'Travis', 'Wyatt'],
+    last: ['Carter', 'Mitchell', 'Brooks', 'Hayes', 'Sullivan', 'Barrett', 'Fowler', 'Garrison', 'Holt', 'Whitaker'] },
+  jpn: { name: 'Japan', city: 'Tokyo', skill: 'karate', gym: ['speed', 'cardio'], fee: 650, area: 'as', league: 'Japan Fight League',
+    skins: [1, 2, 3], hairs: [0, 1], first: ['Takeshi', 'Kenji', 'Hiroshi', 'Daiki', 'Ryo', 'Shota', 'Yuta', 'Kazuki', 'Haruto', 'Sho'],
+    last: ['Tanaka', 'Watanabe', 'Yamamoto', 'Nakamura', 'Kobayashi', 'Ito', 'Kato', 'Yoshida', 'Sasaki', 'Matsumoto'] },
+  kor: { name: 'South Korea', city: 'Seoul', skill: 'taekwondo', gym: ['speed', 'power'], fee: 550, area: 'as', league: 'Korea Fight League',
+    skins: [1, 2, 3], hairs: [0, 1], first: ['Min-jun', 'Ji-hoon', 'Seo-jun', 'Hyun-woo', 'Sung-min', 'Tae-yang', 'Jae-won', 'Joon-ho', 'Young-jae', 'Woo-jin'],
+    last: ['Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Kang', 'Cho', 'Yoon', 'Jang', 'Lim'] },
+};
+const TIERS = [
+  { name: c => COUNTRIES[c.me.country].league, title: 'Regional Champion', base: 600, titleRounds: 3, strength: .88 },
+  { name: () => 'Continental Cage Series', title: 'Continental Champion', base: 6000, titleRounds: 5, strength: .99 },
+  { name: () => 'World Cage League', title: 'World Champion', base: 50000, titleRounds: 5, strength: 1.1 },
 ];
-// A career loss, from the judges, a stoppage or quitting mid-fight. Losing a title defence gives up the belt.
-function careerLoss() {
-  const c = G.career;
-  c.l++;
-  if (c.champ && G.titleFight) {
-    c.champ = false; c.beaten = LADDER.length - 1;
-    const k = c.opps.indexOf(G.p2); [c.opps[k], c.opps[LADDER.length - 1]] = [c.opps[LADDER.length - 1], c.opps[k]];
-  }
+const STATS = { speed: 'Speed', power: 'Power', chin: 'Chin', cardio: 'Cardio', grapple: 'Grapple' };
+const CAPS = { speed: 1.3, power: 1.3, chin: .9, cardio: 1.3, grapple: 1.3 };
+
+const careerAge = c => START_AGE + c.months / 12;
+const meIdx = c => c.board.indexOf('me');
+const rankName = i => i === 0 ? 'Champion' : i <= 10 ? `No. ${i}` : 'Unranked';
+const recStr = c => `${c.w}-${c.l}${c.d ? '-' + c.d : ''}`;
+/** What each style level adds up to. levels: { skill: level }. */
+function skillMods(levels) {
+  const m = { speed: 0, power: 0, chin: 0, cardio: 0, grapple: 0, reach: 0, punch: 0, kick: 0, ground: 0 };
+  for (const [k, lv] of Object.entries(levels || {})) for (const [s, v] of Object.entries(SKILLS[k]?.per || {})) m[s] += v * lv;
+  return m;
 }
+/** A fighter for the cage from a career fighter or a generated opponent. */
+function buildDef(x) {
+  const m = skillMods(x.skills), hs = x.h - 72, st = x.stats;
+  return {
+    name: x.name, nick: x.nick, tape: [feetIn(x.h), '185 lbs', `${x.h + 2}"`, x.from], hairStyle: x.hairStyle, beard: x.beard === 'none' ? null : x.beard,
+    skin: x.skin, hair: x.hair, shorts: x.shorts, trim: x.trim, gloves: x.gloves, style: SKILLS[x.style].name, rec: x.rec,
+    speed: clamp(st.speed * (1 - hs * .006) + m.speed, .6, 1.45), power: clamp(st.power + m.power, .6, 1.45), chin: clamp(st.chin + m.chin, .3, 1),
+    cardio: clamp(st.cardio + m.cardio, .6, 1.5), grapple: clamp(st.grapple + m.grapple, .5, 1.7), reach: 1 + hs * .012 + m.reach,
+    punch: 1 + m.punch, kick: 1 + m.kick, ground: 1 + m.ground, combos: SKILLS[x.style].combos, td: SKILLS[x.style].td || 1,
+  };
+}
+/** Your best style (the one the tale of the tape shows). */
+function mainSkill(c) {
+  const home = COUNTRIES[c.me.country].skill;
+  return Object.keys(c.skills).reduce((a, k) => c.skills[k] > (c.skills[a] || 0) ? k : a, home);
+}
+function myDef(c) {
+  return buildDef({ ...c.me, beard: c.me.beard, from: `${COUNTRIES[c.me.country].city}, ${COUNTRIES[c.me.country].name}`, stats: c.stats, skills: c.skills, style: mainSkill(c), rec: recStr(c) });
+}
+/** A made-up opponent (never a real person), the same every time for the same id. */
+function genOpp(seed, t, home) {
+  const r = mulberry32(seed), pk = a => a[(r() * a.length) | 0];
+  const cid = t === 0 && r() < .65 ? home : pk(Object.keys(COUNTRIES)), C = COUNTRIES[cid];
+  return { cid, style: r() < .75 ? C.skill : pk(Object.keys(SKILLS)), h: 67 + ((r() * 10) | 0), name: `${pk(C.first)} ${pk(C.last)}`, nick: pk(NICKS),
+    skin: SKINS[pk(C.skins)], hair: HAIRS[pk(C.hairs)], hairStyle: pk(Object.keys(HAIR_STYLES)), beard: pk(['none', 'none', 'stubble', 'full', 'goatee']),
+    shorts: pk(SHORTS), trim: pk(TRIMS), gloves: pk(GLOVES), j: [r(), r(), r(), r(), r()], w: (r() * 5) | 0, l: (r() * 3) | 0 };
+}
+/** The opponent with this id at rankings place i (0 champion, 1 to 10 ranked, more: unranked) in league t. */
+function oppDef(c, id, i, t = c.tier) {
+  if (id[0] === 'r') return ROSTER[+id.slice(1)];
+  const g = genOpp(+id.slice(1), t, c.me.country), s = TIERS[t].strength + (i === 0 ? .1 : Math.max(0, 11 - i) * .009), j = g.j;
+  const lv = Math.min(5, 1 + t + (i <= 3 ? 1 : 0));
+  return buildDef({ ...g, from: `${COUNTRIES[g.cid].city}, ${COUNTRIES[g.cid].name}`, skills: { [g.style]: lv },
+    rec: `${4 + t * 7 + Math.max(0, 11 - i) + g.w}-${g.l + t}`,
+    stats: { speed: s + (j[0] - .5) * .16, power: s + (j[1] - .5) * .16, cardio: s + (j[2] - .5) * .16, grapple: s - .08 + (j[3] - .5) * .2, chin: .52 + t * .06 + j[4] * .15 + (i === 0 ? .04 : 0) } });
+}
+/** How well the computer fights: better the higher the league and the ranking. */
+function diffFor(t, i) {
+  const s = t * 3 + (i === 0 ? 2.5 : i <= 3 ? 1.5 : i <= 7 ? .8 : 0);
+  return s < 1.5 ? 'easy' : s < 3.5 ? 'normal' : s < 6.5 ? 'hard' : 'champ';
+}
+/** A new opponent for league t, with a name and nickname nobody else in that league has. */
+function newOppId(c, t = c.tier, list = c.board || []) {
+  const taken = new Set();
+  for (const id of list) {
+    const x = id === 'me' ? null : id[0] === 'r' ? ROSTER[+id.slice(1)] : genOpp(+id.slice(1), t, c.me.country);
+    if (x) { taken.add(x.name); taken.add(x.nick); }
+  }
+  let id;
+  for (let k = 0; k < 40; k++) {
+    c.n = (c.n || 0) + 1; id = 'g' + ((c.seed ^ Math.imul(c.n, 2654435761)) >>> 0);
+    const g = genOpp(+id.slice(1), t, c.me.country);
+    if (!taken.has(g.name) && !taken.has(g.nick)) break;
+  }
+  return id;
+}
+/** The rankings of league t: [champion, No. 1 ... No. 10], with you placed in it. */
+function makeBoard(c, t) {
+  const b = [];
+  if (t === 2) for (const i of c.wl) b.push('r' + i);
+  while (b.length < 11) b.push(newOppId(c, t, b));
+  if (t === 0) b.push('me'); else b.splice(10, 0, 'me');
+  return b;
+}
+function moveTo(b, id, to) { const k = b.indexOf(id); if (k >= 0) b.splice(k, 1); b.splice(Math.max(0, Math.min(to, b.length)), 0, id); }
+function newCareer(me) {
+  const c = { v: 2, me, months: 0, money: 2000, loc: me.country, seed: (Math.random() * 2 ** 31) | 0, n: 0, tier: 0,
+    stats: { speed: .95, power: .95, chin: .62, cardio: .95, grapple: .9 }, skills: { [COUNTRIES[me.country].skill]: 2 },
+    w: 0, l: 0, d: 0, kos: 0, earned: 0, belts: [], defenses: 0, hurt: 0, offers: null, event: null, fight: null, rival: null, lastEvent: 0, log: [], retired: null,
+    wl: ROSTER.map((_, i) => i).sort(() => Math.random() - .5) };
+  c.board = makeBoard(c, 0);
+  addLog(c, `${me.name} starts out in ${COUNTRIES[me.country].city}, ${COUNTRIES[me.country].name}, aged ${START_AGE}.`);
+  return c;
+}
+function addLog(c, text) { c.log.unshift(`Age ${Math.floor(careerAge(c))}: ${text}`); c.log.length = Math.min(c.log.length, 30); }
 function loadCareer() {
-  const c = Platform.load(CAREER_KEY, null); return c && Array.isArray(c.opps) && c.opps.length === LADDER.length ? c : null;
+  const c = Platform.load(CAREER_KEY, null);
+  return c && c.v === 2 && c.me && COUNTRIES[c.me.country] && Array.isArray(c.board) && c.board.includes('me') ? c : null;
 }
 function saveCareer() { Platform.save(CAREER_KEY, G.career); }
-function careerPick() {
-  G.state = 'select';
-  show(`<h2>Road to the Belt</h2><p>Pick your fighter. Beat four ranked contenders, then take the belt from the champion in a five-round title fight.</p>
-    <div class="grid" id="g1">${ROSTER.map((d, i) => fighterCard(d, i, false, '')).join('')}</div>
-    <div style="margin-top:10px"><button id="back">Back</button></div>`);
-  screen.querySelectorAll('#g1 .card').forEach(el => el.onclick = () => {
-    const me = +el.dataset.i, opps = ROSTER.map((_, i) => i).filter(i => i !== me);
-    for (let i = opps.length - 1; i > 0; i--) { const j = (rand() * (i + 1)) | 0; [opps[i], opps[j]] = [opps[j], opps[i]]; }
-    G.career = { fighter: me, opps, beaten: 0, w: 0, l: 0, champ: false };
-    saveCareer(); careerScreen();
-  });
-  $('#back').onclick = titleScreen;
+
+/** Time passes: birthdays (ageing after 30) and, at 40, the end of the career. Returns what happened. */
+function advance(c, months) {
+  const notes = [], before = Math.floor(careerAge(c));
+  c.months += months;
+  for (let y = before + 1; y <= Math.floor(careerAge(c)); y++) {
+    const s = c.stats;
+    if (y >= 31) { s.speed -= .02; s.cardio -= .015; }
+    if (y >= 34) { s.power -= .012; s.chin -= .02; s.grapple -= .01; }
+    if (y >= 37) { s.speed -= .02; s.cardio -= .02; }
+    for (const k of Object.keys(STATS)) s[k] = Math.max(k === 'chin' ? .3 : .5, s[k]);
+    notes.push(y === 31 ? 'You turned 31: speed and cardio now slip a little every year.' : y === 34 ? 'You turned 34: power and chin are fading too, and training helps less.'
+      : y === 37 ? 'You turned 37: the decline is speeding up.' : y >= 38 && y < RETIRE_AGE ? `You turned ${y}: ${RETIRE_AGE - y} year${RETIRE_AGE - y > 1 ? 's' : ''} left before you must retire.` : `You turned ${y}.`);
+  }
+  if (careerAge(c) >= RETIRE_AGE && !c.retired) c.retired = { why: 'age' };
+  for (const n of notes) addLog(c, n);
+  return notes;
+}
+/** How much a month of training raises a stat: more at a gym that specialises in it, less with age or when hurt. */
+function trainGain(c, stat, paid) {
+  const a = careerAge(c), af = a < 25 ? 1.25 : a < 31 ? 1 : a < 34 ? .6 : a < 37 ? .35 : .15;
+  const spec = paid && COUNTRIES[c.loc].gym.includes(stat) ? 1.6 : 1, cap = CAPS[stat], v = c.stats[stat];
+  const g = (stat === 'chin' ? .016 : .03) * (paid ? 1 : .45) * spec * af * (c.hurt ? .5 : 1) * clamp((cap - v) / .35, .25, 1);
+  return Math.max(0, Math.min(cap - v, g));
+}
+const skillCost = (c, L) => COUNTRIES[c.loc].fee * 3 * (L + 1);
+const flightCost = (c, to) => COUNTRIES[c.loc].area === COUNTRIES[to].area ? 700 : 1600;
+/** Fight offers for where you are in the rankings (kept in the save so reloading doesn't change them). */
+function makeOffers(c) {
+  const b = c.board, i = meIdx(c), t = c.tier, out = [];
+  const add = (id, kind, extra) => { if (id && id !== 'me' && !out.some(o => o.id === id)) out.push({ id, kind, oi: b.includes(id) ? b.indexOf(id) : 12, ...extra }); };
+  if (i === 0) {
+    add(b[1], 'defense', { title: true });
+    add(b[3], 'super');
+  } else if (i === 1) {
+    add(b[0], 'title', { title: true });
+    add(b[3] || newOppId(c), 'safe');
+  } else {
+    const below = b[i + 1 + ((Math.random() * 2) | 0)];
+    add(below && below !== 'me' ? below : newOppId(c), 'safe');
+    add(b[i - 1], 'step');
+    if (i - 4 >= 1) add(b[Math.min(i - 4, 10)], 'risk');
+  }
+  if (c.rival && b.includes(c.rival) && c.rival !== 'me') add(c.rival, 'grudge');
+  for (const o of out) {
+    const base = TIERS[t].base * (1 + Math.max(0, 11 - o.oi) / 8) * (o.title ? 2 : 1) * (o.kind === 'grudge' ? 1.5 : 1);
+    o.purse = Math.round(base / 50) * 50; o.win = o.purse;
+  }
+  if (i === 0 && t < 2) out.push({ kind: 'moveup' });
+  return out;
+}
+const OFFER_LABEL = { safe: 'Safer fight', step: 'Next step up', risk: 'Big risk, big jump', title: 'Title fight', defense: 'Title defence',
+  super: 'Champion vs contender (no belt at stake)', grudge: 'Grudge match', short: 'Short notice' };
+
+/** Start a career fight from an offer. */
+function careerFight(o) {
+  const c = G.career, t = c.tier;
+  const def2 = oppDef(c, o.id, o.oi);
+  c.fight = { ...o, hurt: c.hurt, name: def2.name };
+  saveCareer();
+  const league = TIERS[t].name(c).toUpperCase();
+  Object.assign(G, { mode: 'career', def1: myDef(c), def2, p1: 0, p2: 1, diff: diffFor(t, o.oi),
+    rounds: o.title ? TIERS[t].titleRounds : 3, titleFight: !!o.title, camHold: null,
+    fightLabel: o.title ? `${league} · ${t === 2 ? 'WORLD' : TIERS[t].title.split(' ')[0].toUpperCase()} TITLE FIGHT` : `${league} · ${OFFER_LABEL[o.kind].toUpperCase()}` });
+  newFight();
+  if (c.hurt) G.f1.head = Math.max(40, 100 - c.hurt * 15); // not healed from the last fight
+  if (o.kind === 'short') G.f1.fatigue = 14; // no fight camp
+}
+/** A career fight is over: record, money, rankings, wear and tear, time. res: 'win', 'loss' or 'draw'. */
+function careerAfterFight(res, o = {}) {
+  const c = G.career, f = c.fight;
+  if (!f) return { note: '' };
+  c.fight = null;
+  const b = c.board, t = c.tier, i0 = meIdx(c), name = f.name || 'your opponent';
+  let oi = b.indexOf(f.id), world = false;
+  const lines = [];
+  if (res === 'win') { c.w++; if (o.ko) c.kos++; } else if (res === 'loss') c.l++; else c.d++;
+  let pay = f.purse + (res === 'win' ? f.win : 0);
+  if (res === 'win' && o.ko && (o.round === 1 || /Spinning|Flying|Leaping/.test(o.method || ''))) { pay += Math.round(f.purse / 2); lines.push(`Performance bonus +${cash(f.purse / 2)}.`); }
+  if (o.forfeit) pay = 0;
+  c.money += pay; c.earned += pay;
+  if (res === 'win') {
+    if (f.title && i0 === 0) { c.defenses++; c.defTotal = (c.defTotal || 0) + 1; lines.push(`Title defence number ${c.defenses}.`); }
+    else if (f.title && oi === 0) {
+      moveTo(b, 'me', 0); c.belts.push({ t, age: Math.floor(careerAge(c)) });
+      lines.push(`NEW ${TIERS[t].title.toUpperCase()}!`);
+      world = t === 2;
+    } else if (oi >= 1 && oi < i0) moveTo(b, 'me', oi);
+    else if (i0 > 1) moveTo(b, 'me', i0 - 1);
+    if (c.rival === f.id) { c.rival = null; lines.push('Rivalry settled.'); }
+  } else if (res === 'loss') {
+    if (i0 === 0) { if (f.title) { moveTo(b, f.id, 0); c.defenses = 0; lines.push(`You lost the ${TIERS[t].title.toLowerCase()} belt.`); } }
+    else {
+      if (oi < 0) b.splice(i0, 0, f.id); else if (oi > i0) moveTo(b, f.id, i0); // they take your place
+      moveTo(b, 'me', meIdx(c) + 1);
+    }
+    if (!o.forfeit && Math.random() < .35 && b.includes(f.id)) c.rival = f.id;
+  }
+  while (b.length > 15) b.splice(b[b.length - 1] === 'me' ? b.length - 2 : b.length - 1, 1);
+  // Wear and tear: damage taken wears the chin down for good (more if you weren't healed), and needs rest.
+  const head = o.forfeit ? 70 : clamp(G.f1.head, 0, 100), kod = res === 'loss' && !!o.ko;
+  c.stats.chin = Math.max(.3, c.stats.chin - (.012 * (100 - head) / 100 + (kod ? .025 : 0)) * (f.hurt ? 2 : 1));
+  c.hurt = Math.min(4, (head < 35 ? 2 : head < 65 ? 1 : 0) + (kod ? 1 : 0));
+  const notes = advance(c, 2);
+  const i1 = meIdx(c), rank = rankName(i1);
+  const verdict = o.forfeit ? `Left the fight against ${name} (counts as a loss)` : res === 'win' ? `Beat ${name} by ${o.method}` : res === 'loss' ? `Lost to ${name} by ${o.method}` : `Draw with ${name}`;
+  addLog(c, `${verdict}${o.round && !o.forfeit ? ` (round ${o.round})` : ''} · ${pay ? '+' + cash(pay) : 'no pay'} · ${rank === 'Champion' ? 'champion' : rank} in the ${TIERS[t].name(c)}.`);
+  c.note = [`${verdict}. ${pay ? `Paid ${cash(pay)}.` : ''}`, ...lines, `Record ${recStr(c)} · ${rank} in the ${TIERS[t].name(c)}.`,
+    c.hurt ? `You are hurt (${c.hurt} month${c.hurt > 1 ? 's' : ''} of rest to heal).` : '', ...notes].filter(Boolean).join(' ');
+  c.offers = null;
+  if (!c.retired) maybeEvent(c, 'fight');
+  if (world) addLog(c, 'Crowned world champion.');
+  saveCareer();
+  return { world, note: c.note };
+}
+
+// ----- things that happen between fights -----
+function maybeEvent(c, after) {
+  if (c.event || c.months - c.lastEvent < 3 || Math.random() > (after === 'train' ? .3 : .22)) return;
+  const b = c.board, i = meIdx(c), ups = b.filter((id, k) => id !== 'me' && k < i && k >= 1);
+  const kinds = ['sponsor', 'invite'];
+  if (ups.length) kinds.push('callout', 'short');
+  if (after === 'train') kinds.push('injury', 'injury');
+  const type = rpick(kinds);
+  c.lastEvent = c.months;
+  if (type === 'sponsor') c.event = { type, amount: Math.round(TIERS[c.tier].base * (2 + Math.random() * 3) / 50) * 50 };
+  else if (type === 'invite') c.event = { type, to: rpick(Object.keys(COUNTRIES).filter(k => k !== c.loc)) };
+  else if (type === 'injury') c.event = { type };
+  else c.event = { type, id: rpick(ups.slice(-3)) };
+}
+function careerEvent() {
+  const c = G.career, e = c.event, done = (text) => { c.event = null; if (text) addLog(c, text); saveCareer(); careerScreen(); };
+  const opp = e.id ? oppDef(c, e.id, c.board.indexOf(e.id)) : null, where = e.to ? COUNTRIES[e.to] : null;
+  const ev = {
+    sponsor: [`A sponsor wants you`, `A sports drink brand offers ${cash(e.amount)} to wear their logo. The photo shoot and adverts take a month.`,
+      [[`Sign (+${cash(e.amount)}, a month passes)`, () => { c.money += e.amount; c.earned += e.amount; advance(c, 1); done(`Signed a sponsor deal for ${cash(e.amount)}.`); }], ['No thanks', () => done()]]],
+    invite: [`Invitation from ${where?.name}`, `A famous gym in ${where?.city} saw your fights and invites you for a free month of training (${where?.gym.map(s => STATS[s]).join(' and ')}).`,
+      [[`Fly to ${where?.city} (free)`, () => { c.loc = e.to; const s = rpick(where.gym), g = trainGain(c, s, true); c.stats[s] += g; advance(c, 1); done(`Free training camp in ${where.city}: ${STATS[s]} +${Math.round(g * 100)}.`); }], ['Stay where you are', () => done()]]],
+    injury: ['Hurt in training', 'You tweaked your knee sparring. You can rest it, or keep training on it and risk making it worse.',
+      [['Rest a month (heals)', () => { c.hurt = 0; advance(c, 1); done('Rested an injured knee.'); }], ['Train through it', () => { c.hurt = Math.min(4, c.hurt + 2); done('Trained on an injured knee.'); }]]],
+    callout: [`${opp?.name} calls you out`, `${opp?.name} "${opp?.nick}" (${rankName(c.board.indexOf(e.id))}) says you are scared of them. Accept and a grudge match (1.5× pay) appears in your fight offers.`,
+      [['Accept the challenge', () => { c.rival = e.id; c.offers = null; done(`Accepted a callout from ${opp.name}.`); }], ['Ignore it', () => done()]]],
+    short: [`Short-notice fight`, `${opp?.name} (${rankName(c.board.indexOf(e.id))}) lost their opponent a week before the fight. Step in now for double pay, with no fight camp (you start a little tired).`,
+      [['Take the fight', () => {
+        c.event = null; const oi = c.board.indexOf(e.id), base = TIERS[c.tier].base * (1 + Math.max(0, 11 - oi) / 8) * 2, p = Math.round(base / 50) * 50;
+        careerFight({ id: e.id, kind: 'short', oi, purse: p, win: p });
+      }], ['Turn it down', () => done()]]],
+  }[e.type];
+  if (!ev || (e.id && !c.board.includes(e.id))) return done();
+  careerView(`<h2>${esc(ev[0])}</h2><p>${esc(ev[1])}</p><div class="cv-acts">${ev[2].map((x, k) => `<button class="${k ? '' : 'primary'}" data-k="${k}">${esc(x[0])}</button>`).join('')}</div>`);
+  screen.querySelectorAll('[data-k]').forEach(btn => btn.onclick = () => ev[2][+btn.dataset.k][1]());
+}
+
+// ----- screens -----
+/** Career screens show your fighter on the left of the cage and the menu on the right. */
+function careerView(html, opp) {
+  const c = G.career;
+  G.state = 'select'; G.mode = 'career'; G.parts = []; G.texts = []; G.callouts = []; G.over = null;
+  G.f1 = new Fighter(c ? myDef(c) : G.def1, opp ? 200 : 300, 1, false);
+  G.f2 = opp ? new Fighter(opp, 365, -1, true) : null;
+  G.camHold = opp ? { x: 520, y: 320, z: 1.15 } : { x: 515, y: 320, z: 1.3 };
+  show(html, 'career');
 }
 function careerScreen() {
-  G.mode = 'career';
+  G.mode = 'career'; G.def1 = G.def2 = null; G.fightLabel = null; G.titleFight = false;
   const c = G.career;
-  if (!c) return careerPick();
-  G.state = 'select'; G.parts = []; G.texts = []; G.callouts = [];
-  G.f1 = new Fighter(ROSTER[c.fighter], 330, 1, false);
-  G.f2 = new Fighter(ROSTER[c.champ ? c.opps[0] : c.opps[Math.min(c.beaten, LADDER.length - 1)]], 630, -1, true);
-  const me = ROSTER[c.fighter];
-  const rungs = LADDER.map((L, i) => {
-    const opp = ROSTER[c.opps[i]], done = c.champ || i < c.beaten, next = !c.champ && i === c.beaten;
-    const label = c.champ && i === LADDER.length - 1 ? 'DETHRONED' : done ? 'BEATEN' : next ? (i === LADDER.length - 1 ? 'TITLE FIGHT' : 'NEXT FIGHT') : 'LOCKED';
-    return `<div class="rung ${done ? 'done' : ''} ${next ? 'next' : ''} ${i === LADDER.length - 1 ? 'title' : ''}">
-      <span class="rk">${L.rank}</span><span class="nm">${opp.name} <i>"${opp.nick}" · ${opp.style}</i></span><span class="st">${label}</span></div>`;
-  }).reverse().join('');
-  const nextName = c.champ ? '' : ROSTER[c.opps[c.beaten]].name;
-  show(`<h2>Road to the Belt</h2>
-    <p>${me.name} "${me.nick}" · career record ${c.w}-${c.l}${c.champ ? ' · <b class="gold">WORLD CHAMPION</b>' : ''}</p>
-    ${c.champ ? '<div class="rung title next"><span class="rk">Champion</span><span class="nm">' + me.name + ' <i>holds the belt</i></span><span class="st">YOU</span></div>' : ''}
-    <div class="ladder">${rungs}</div>
-    <div><button id="back">Main menu</button><button id="reset">New career</button>
-    <button class="primary" id="fightc">${c.champ ? 'Defend the belt' : c.beaten === LADDER.length - 1 ? 'Fight for the title' : 'Fight ' + nextName}</button></div>`);
-  $('#back').onclick = titleScreen;
-  const rb = $('#reset');
+  if (!c) return careerCreate();
+  if (c.fight) careerAfterFight('loss', { forfeit: true }); // the page was closed or reloaded during a fight
+  if (c.retired) return careerEnd();
+  if (c.event) return careerEvent();
+  careerHub();
+}
+function careerHub() {
+  const c = G.career, d = myDef(c), i = meIdx(c), here = COUNTRIES[c.loc], sk = here.skill, lv = c.skills[sk] || 0, a = careerAge(c);
+  c.offers ||= makeOffers(c);
+  const bar = (label, v, shift = 0) => statBar(label, v + shift);
+  const pips = n => '●'.repeat(n) + '○'.repeat(5 - n);
+  const skills = Object.keys(SKILLS).filter(k => c.skills[k]).map(k => `<div class="sk"><span>${SKILLS[k].name}</span><b>${pips(c.skills[k])}</b></div>`).join('');
+  const belts = c.belts.length ? ` · Belts: ${c.belts.map(x => TIERS[x.t].title.split(' ')[0]).join(', ')}` : '';
+  careerView(`<div class="cv-head"><h2>${esc(c.me.name)} <i>"${esc(c.me.nick)}"</i></h2>
+      <p>Age ${Math.floor(a)} · ${cash(c.money)} · training in ${here.city}, ${here.name}</p>
+      <p><b>${recStr(c)}</b> (${c.kos} KO) · ${rankName(i)} in the <b>${esc(TIERS[c.tier].name(c))}</b>${belts}${c.defenses ? ` · ${c.defenses} title defence${c.defenses > 1 ? 's' : ''}` : ''}</p>
+      ${c.hurt ? `<p class="warn">Hurt: ${c.hurt} month${c.hurt > 1 ? 's' : ''} of rest to heal. Fighting hurt wears your chin down twice as fast.</p>` : ''}
+      ${a >= 37 ? `<p class="warn">${RETIRE_AGE - Math.floor(a)} year${RETIRE_AGE - Math.floor(a) > 1 ? 's' : ''} until you must retire.</p>` : ''}</div>
+    <div class="cv-cols"><div>${bar('Speed', d.speed)}${bar('Power', d.power)}${bar('Chin', d.chin, .35)}${bar('Cardio', d.cardio)}${bar('Grapple', d.grapple)}${bar('Reach', d.reach)}</div>
+      <div><div class="sk-title">Styles</div>${skills}</div></div>
+    <div class="cv-acts">
+      <button class="primary" id="c-fight">Fight<small>${c.offers.filter(o => o.kind !== 'moveup').length} offers</small></button>
+      <button id="c-train">Train<small>${here.gym.map(s => STATS[s]).join(' & ')} best here</small></button>
+      <button id="c-learn">${lv >= 5 ? 'Mastered' : 'Learn'} ${SKILLS[sk].name}<small>${lv >= 5 ? 'level 5 of 5' : `level ${lv + 1} · ${cash(skillCost(c, lv))} · 2 months`}</small></button>
+      <button id="c-fly">Fly somewhere<small>train other styles</small></button>
+      <button id="c-rest">Rest<small>1 month${c.hurt ? ', heals' : ''}</small></button>
+      <button id="c-rank">Rankings</button>
+    </div>
+    <div class="cv-log">${c.log.slice(0, 3).map(l => `<div>${esc(l)}</div>`).join('')}</div>
+    <div><button id="c-menu">Main menu</button><button id="c-retire">Retire</button></div>`);
+  $('#c-fight').onclick = careerOffers;
+  $('#c-train').onclick = careerTrain;
+  $('#c-learn').onclick = careerLearn;
+  $('#c-fly').onclick = careerFly;
+  $('#c-rest').onclick = () => { const was = c.hurt; c.hurt = Math.max(0, c.hurt - 2); advance(c, 1); addLog(c, was ? 'Rested a month to heal.' : 'Took a month off.'); maybeEvent(c, 'rest'); saveCareer(); careerScreen(); };
+  $('#c-rank').onclick = careerRankings;
+  $('#c-menu').onclick = titleScreen;
+  const rb = $('#c-retire');
   rb.onclick = () => {
-    if (rb.dataset.armed) { G.career = null; Platform.storage.removeItem('cagefighter:' + CAREER_KEY); careerPick(); }
-    else { rb.dataset.armed = '1'; rb.textContent = 'Click again to erase this career'; }
+    if (!rb.dataset.armed) { rb.dataset.armed = '1'; rb.textContent = 'Press again to retire for good'; return; }
+    c.retired = { why: 'choice' }; addLog(c, 'Retired.'); saveCareer(); careerEnd();
   };
-  $('#fightc').onclick = () => {
-    const i = c.champ ? LADDER.length - 1 : c.beaten;
-    G.mode = 'career'; G.p1 = c.fighter;
-    G.p2 = c.champ ? pick(c.opps) : c.opps[i];
-    G.diff = LADDER[i].diff; G.rounds = LADDER[i].rounds; G.titleFight = i === LADDER.length - 1;
-    newFight();
+}
+function careerOffers() {
+  const c = G.career;
+  c.offers ||= makeOffers(c);
+  const fights = c.offers.filter(o => o.kind !== 'moveup'), up = c.offers.find(o => o.kind === 'moveup');
+  const card = (o, k) => {
+    const d = oppDef(c, o.id, o.oi);
+    return `<div class="offer" data-k="${k}"><div><b>${esc(d.name)}</b> <i>"${esc(d.nick)}"</i><br><small>${rankName(o.oi)} · ${d.rec} · ${d.style} · ${esc(d.tape[3])}</small></div>
+      <div class="of-r"><span class="tag">${OFFER_LABEL[o.kind]}</span><small>${DIFF_LABEL[diffFor(c.tier, o.oi)]} · ${o.title ? TIERS[c.tier].titleRounds : 3} rounds</small>
+      <small>${cash(o.purse)} + ${cash(o.win)} to win</small><button class="primary" data-f="${k}" ${c.hurt >= 3 ? 'disabled' : ''}>Fight</button></div></div>`;
   };
+  careerView(`<h2>Fight offers</h2>
+    ${c.hurt >= 3 ? '<p class="warn">The doctors won\'t clear you to fight: rest first.</p>' : c.hurt ? '<p class="warn">You are not fully healed: you would start the fight already hurt.</p>' : ''}
+    ${fights.map(card).join('')}
+    ${up ? `<div class="offer up"><div><b>Move up to the ${esc(TIERS[c.tier + 1].name(c))}</b><br><small>Leave your belt behind and start at No. 10 in a bigger league: tougher opponents, much bigger pay.</small></div><div class="of-r"><button class="primary" id="c-up">Sign</button></div></div>` : ''}
+    <div><button id="c-back">Back</button></div>`, fights[0] && oppDef(c, fights[0].id, fights[0].oi));
+  screen.querySelectorAll('.offer[data-k]').forEach(el => {
+    const o = fights[+el.dataset.k], showOpp = () => { G.f2 = new Fighter(oppDef(c, o.id, o.oi), 365, -1, true); };
+    el.onmouseenter = showOpp; el.onfocus = showOpp;
+  });
+  screen.querySelectorAll('[data-f]').forEach(btn => btn.onclick = () => {
+    if (c.hurt >= 3) return;
+    careerFight(fights[+btn.dataset.f]);
+  });
+  $('#c-up')?.addEventListener('click', () => {
+    c.tier++; c.board = makeBoard(c, c.tier); c.offers = null; c.rival = null; c.defenses = 0; c.event = null;
+    addLog(c, `Signed with the ${TIERS[c.tier].name(c)}.`); saveCareer(); careerHub();
+  });
+  $('#c-back').onclick = careerHub;
+}
+function careerTrain() {
+  const c = G.career, here = COUNTRIES[c.loc];
+  const row = k => {
+    const gym = trainGain(c, k, true), alone = trainGain(c, k, false), full = c.stats[k] >= CAPS[k] - .001;
+    return `<div class="trow"><span><b>${STATS[k]}</b>${here.gym.includes(k) ? ' <span class="tag">best here</span>' : ''}</span>
+      ${full ? '<small>at your peak</small>' : `<button data-g="${k}" ${c.money < here.fee ? 'disabled' : ''}>Gym +${Math.max(1, Math.round(gym * 100))} · ${cash(here.fee)}</button><button data-a="${k}">Alone +${Math.max(1, Math.round(alone * 100))} · free</button>`}</div>`;
+  };
+  careerView(`<h2>Train in ${here.city}</h2><p>A month of training. Younger fighters improve faster; after 30 it gets harder${c.hurt ? ', and training hurt halves the gain' : ''}. You have ${cash(c.money)}.</p>
+    ${Object.keys(STATS).map(row).join('')}<div><button id="c-back">Back</button></div>`);
+  const train = (k, paid) => {
+    const g = trainGain(c, k, paid);
+    if (paid) c.money -= here.fee;
+    c.stats[k] += g; advance(c, 1);
+    addLog(c, `Trained ${STATS[k].toLowerCase()}${paid ? ` at a gym in ${here.city}` : ' alone'}: +${Math.max(1, Math.round(g * 100))}.`);
+    maybeEvent(c, 'train'); saveCareer(); careerScreen();
+  };
+  screen.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { if (c.money >= here.fee) train(b.dataset.g, true); });
+  screen.querySelectorAll('[data-a]').forEach(b => b.onclick = () => train(b.dataset.a, false));
+  $('#c-back').onclick = careerHub;
+}
+function careerLearn() {
+  const c = G.career, here = COUNTRIES[c.loc], k = here.skill, lv = c.skills[k] || 0, cost = skillCost(c, lv);
+  if (lv >= 5) return careerHub();
+  careerView(`<h2>${SKILLS[k].name} in ${here.city}</h2><p>${SKILLS[k].name} improves ${SKILLS[k].what}.</p>
+    <p>Level ${lv} → <b>${lv + 1}</b> of 5. Two months with the best coaches in ${here.name}: ${cash(cost)}. You have ${cash(c.money)}.</p>
+    <div class="cv-acts"><button class="primary" id="c-go" ${c.money < cost ? 'disabled' : ''}>Learn (${cash(cost)})</button><button id="c-back">Back</button></div>
+    ${c.money < cost ? '<p class="warn">Not enough money yet: take a fight.</p>' : ''}`);
+  $('#c-go').onclick = () => {
+    if (c.money < cost) return;
+    c.money -= cost; c.skills[k] = lv + 1; advance(c, 2);
+    addLog(c, `Learned ${SKILLS[k].name} level ${lv + 1} in ${here.city}.`); maybeEvent(c, 'train'); saveCareer(); careerScreen();
+  };
+  $('#c-back').onclick = careerHub;
+}
+function careerFly() {
+  const c = G.career;
+  const card = id => {
+    const C = COUNTRIES[id], cost = flightCost(c, id), lv = c.skills[C.skill] || 0;
+    return `<div class="offer"><div><b>${C.city}, ${C.name}</b><br><small>${SKILLS[C.skill].name} (you: level ${lv})<br>gym: ${C.gym.map(s => STATS[s]).join(' & ')} · ${cash(C.fee)} a month</small></div>
+      <div>${id === c.loc ? '<span class="tag">You are here</span>' : `<button data-to="${id}" ${c.money < cost ? 'disabled' : ''}>Fly · ${cash(cost)}</button>`}</div></div>`;
+  };
+  careerView(`<h2>Fly somewhere to train</h2><p>Each country teaches its own style, and its gyms are best at two stats. You have ${cash(c.money)}.</p>
+    <div class="fly">${Object.keys(COUNTRIES).map(card).join('')}</div><div><button id="c-back">Back</button></div>`);
+  screen.querySelectorAll('[data-to]').forEach(b => b.onclick = () => {
+    const to = b.dataset.to, cost = flightCost(c, to);
+    if (c.money < cost) return;
+    c.money -= cost; c.loc = to; addLog(c, `Flew to ${COUNTRIES[to].city}, ${COUNTRIES[to].name}.`); saveCareer(); careerHub();
+  });
+  $('#c-back').onclick = careerHub;
+}
+function careerRankings() {
+  const c = G.career, b = c.board;
+  const rows = b.slice(0, Math.max(11, meIdx(c) + 1)).map((id, k) => {
+    if (id === 'me') return `<div class="rung next"><span class="rk">${rankName(k)}</span><span class="nm">${esc(c.me.name)} <i>(you) · ${recStr(c)}</i></span><span class="st">YOU</span></div>`;
+    const d = oppDef(c, id, k);
+    return `<div class="rung ${k === 0 ? 'title' : ''}"><span class="rk">${rankName(k)}</span><span class="nm">${esc(d.name)} <i>"${esc(d.nick)}" · ${d.rec} · ${d.style}</i></span><span class="st">${id === c.rival ? 'RIVAL' : ''}</span></div>`;
+  }).join('');
+  careerView(`<h2>${esc(TIERS[c.tier].name(c))}</h2><div class="ladder">${rows}</div><div><button id="c-back">Back</button></div>`);
+  $('#c-back').onclick = careerHub;
+}
+/** How a career is remembered. */
+function legacy(c) {
+  // Careers have no fight limit, so titles and title defences count for much more than the number of wins.
+  const s = Math.max(0, c.w + c.kos * .5 - c.l * .3 + c.belts.reduce((n, x) => n + [6, 15, 40][x.t], 0) + (c.defTotal || 0) * 6 + c.earned / 500000);
+  return [s, s < 25 ? 'Journeyman' : s < 60 ? 'Contender' : s < 130 ? 'Champion' : s < 230 ? 'Legend' : 'Greatest of All Time'];
+}
+function careerEnd() {
+  const c = G.career, [score, title] = legacy(c);
+  const hof = Platform.load(HOF_KEY, []);
+  if (!c.retired.saved) {
+    hof.unshift({ name: c.me.name, nick: c.me.nick, rec: recStr(c), title, belts: c.belts.length, age: Math.floor(careerAge(c)) });
+    hof.length = Math.min(hof.length, 10); Platform.save(HOF_KEY, hof);
+    c.retired.saved = true; saveCareer();
+  }
+  careerView(`<h2>${c.retired.why === 'age' ? `Retired at ${RETIRE_AGE}` : `Retired at ${Math.floor(careerAge(c))}`}</h2>
+    <p><b>${esc(c.me.name)} "${esc(c.me.nick)}"</b>: ${recStr(c)} (${c.kos} KO) · ${c.belts.length ? c.belts.map(x => TIERS[x.t].title).join(', ') : 'no belts'} · earned ${cash(c.earned)}</p>
+    <p>Legacy: <b class="gold">${title}</b> (${Math.round(score)} points)</p>
+    <h3>Hall of Fame</h3><div class="ladder">${hof.map(h => `<div class="rung"><span class="rk">${esc(h.title)}</span><span class="nm">${esc(h.name)} <i>"${esc(h.nick)}" · ${esc(h.rec)} · ${h.belts} belt${h.belts === 1 ? '' : 's'}</i></span><span class="st">${h.age}</span></div>`).join('')}</div>
+    <div><button class="primary" id="c-new">Start a new career</button><button id="c-menu">Main menu</button></div>`);
+  $('#c-new').onclick = () => { G.career = null; Platform.storage.removeItem('cagefighter:' + CAREER_KEY); careerCreate(); };
+  $('#c-menu').onclick = titleScreen;
+}
+
+// ----- make your fighter -----
+function randomLook(cid) {
+  const C = COUNTRIES[cid];
+  return { country: cid, name: `${rpick(C.first)} ${rpick(C.last)}`, nick: rpick(NICKS), h: 69 + ((Math.random() * 6) | 0), skin: SKINS[rpick(C.skins)], hair: HAIRS[rpick(C.hairs)],
+    hairStyle: rpick(Object.keys(HAIR_STYLES)), beard: rpick(Object.keys(BEARDS)), shorts: rpick(SHORTS), trim: rpick(TRIMS), gloves: rpick(GLOVES) };
+}
+function careerCreate(draft) {
+  G.career = null; G.mode = 'career';
+  if (!draft) {
+    G.def1 = myDraftDef(randomLook('dag'));
+    careerView(`<h2>New career: where do you start?</h2><p>You start at ${START_AGE} in your home country's league, already good at its style. Later you can fly anywhere to learn other styles. Your career lasts until you retire, at ${RETIRE_AGE} at the latest.</p>
+      <div class="grid cgrid">${Object.entries(COUNTRIES).map(([id, C]) => `<div class="card" data-c="${id}"><b>${C.name}</b><i>${SKILLS[C.skill].name}</i><small>${C.city} · gym: ${C.gym.map(s => STATS[s]).join(' & ')}</small></div>`).join('')}</div>
+      <div><button id="c-back">Back</button></div>`);
+    screen.querySelectorAll('[data-c]').forEach(el => el.onclick = () => careerCreate(randomLook(el.dataset.c)));
+    $('#c-back').onclick = titleScreen;
+    return;
+  }
+  const D = draft, C = COUNTRIES[D.country], again = () => careerCreate(D);
+  G.def1 = myDraftDef(D);
+  const sw = (key, list) => `<div class="sws">${list.map(v => `<span class="sw ${D[key] === v ? 'on' : ''}" data-sw="${key}" data-v="${v}" style="background:${v}"></span>`).join('')}</div>`;
+  const opts = (key, obj) => `<div class="opts">${Object.entries(obj).map(([v, l]) => `<button class="${D[key] === v ? 'sel' : ''}" data-op="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  careerView(`<h2>Your fighter</h2><p>${C.name} · ${SKILLS[C.skill].name} (level 2) · starting in the ${C.league}</p>
+    <div class="crow"><label>Name <input id="c-name" maxlength="18" value="${esc(D.name)}" autocomplete="off" spellcheck="false"></label>
+      <label>Nickname <input id="c-nick" maxlength="16" value="${esc(D.nick)}" autocomplete="off" spellcheck="false"></label><button id="c-rand">Random</button></div>
+    <div class="crow"><span class="cl">Height</span><button id="c-hm">−</button><b>${feetIn(D.h)}</b><button id="c-hp">+</button><small>reach ${D.h + 2}" · taller reaches further but moves a little slower</small></div>
+    <div class="crow"><span class="cl">Skin</span>${sw('skin', SKINS)}</div>
+    <div class="crow"><span class="cl">Hair</span>${opts('hairStyle', HAIR_STYLES)}</div>
+    <div class="crow"><span class="cl">Hair colour</span>${sw('hair', HAIRS)}</div>
+    <div class="crow"><span class="cl">Beard</span>${opts('beard', BEARDS)}</div>
+    <div class="crow"><span class="cl">Shorts</span>${sw('shorts', SHORTS)}</div>
+    <div class="crow"><span class="cl">Stripe</span>${sw('trim', TRIMS)}</div>
+    <div class="crow"><span class="cl">Gloves</span>${sw('gloves', GLOVES)}</div>
+    <div><button id="c-back">Back</button><button class="primary" id="c-start">Start career</button></div>`);
+  const nameIn = $('#c-name'), nickIn = $('#c-nick');
+  const tidy = v => v.replace(/\s+/g, ' ').replace(/[<>&"]/g, '');
+  nameIn.oninput = () => { D.name = tidy(nameIn.value); };
+  nickIn.oninput = () => { D.nick = tidy(nickIn.value); };
+  $('#c-rand').onclick = () => { const r = randomLook(D.country); D.name = r.name; D.nick = r.nick; again(); };
+  $('#c-hm').onclick = () => { D.h = Math.max(66, D.h - 1); again(); };
+  $('#c-hp').onclick = () => { D.h = Math.min(77, D.h + 1); again(); };
+  screen.querySelectorAll('[data-sw]').forEach(el => el.onclick = () => { D[el.dataset.sw] = el.dataset.v; again(); });
+  screen.querySelectorAll('[data-op]').forEach(el => el.onclick = () => { D[el.dataset.op] = el.dataset.v; again(); });
+  $('#c-back').onclick = () => careerCreate();
+  $('#c-start').onclick = () => {
+    const r = randomLook(D.country);
+    const me = { ...D, name: D.name.trim() || r.name, nick: D.nick.trim() || r.nick };
+    G.career = newCareer(me); saveCareer(); careerScreen();
+  };
+}
+function myDraftDef(D) {
+  const C = COUNTRIES[D.country];
+  return buildDef({ ...D, from: `${C.city}, ${C.name}`, stats: { speed: .95, power: .95, chin: .62, cardio: .95, grapple: .9 }, skills: { [C.skill]: 2 }, style: C.skill, rec: '0-0' });
 }
 
 // ---------- menus ----------
 const screen = $('#screen');
 function show(html, cls) {
   guard();
+  if (cls !== 'career') G.camHold = null;
   screen.innerHTML = `<div class="box">${html}</div>`; screen.className = 'overlay' + (cls ? ' ' + cls : '');
   screen.querySelectorAll('.card').forEach(c => { c.tabIndex = 0; c.setAttribute('role', 'button'); });
   if (!TOUCH) requestAnimationFrame(focusMenu);
@@ -1832,7 +2334,7 @@ const howtoHTML = () => `
       <p>On your back, tap ${K('T', 'TD')} fast to fill the escape bar, or hold ${K('Space', 'BLOCK')} to cover up.</p></div>
     <div><h3>Winning</h3>
       <p>Win by KO or TKO, or on the judges' scorecards when time runs out. Judges score each round 10-9 on damage, clean strikes, takedowns and control. A dominant round is 10-8.</p>
-      <p>In <b>Road to the Belt</b>, beat four contenders, then win a five-round title fight against the champion.</p></div>
+      <p>In <b>Career</b>, make your own fighter, train, fly to other countries to learn their styles, and climb from your local league to the world title before you get too old.</p></div>
   </div>
   <h3>Controls</h3>${controlsHTML()}`;
 function howTo(back) {
@@ -1845,11 +2347,12 @@ function titleScreen() {
   G.state = 'title'; G.mode = 'quick'; G.titleFight = false; G.over = null; G.paused = false;
   newDemo();
   const c = G.career;
-  const sub = !c ? 'Fight your way to the world title' : c.champ ? `${ROSTER[c.fighter].name} · champion · defend the belt` : `${ROSTER[c.fighter].name} · ${c.beaten}/5 · next: ${ROSTER[c.opps[c.beaten]].name}`;
+  const sub = !c ? 'Make your fighter, train around the world, fight until you retire' : c.retired ? `${esc(c.me.name)} has retired · start a new career`
+    : `${esc(c.me.name)} · age ${Math.floor(careerAge(c))} · ${recStr(c)} · ${rankName(meIdx(c))} in the ${esc(TIERS[c.tier].name(c))}`;
   show(`<div class="eyebrow">MIXED MARTIAL ARTS</div>
     <h1 class="logo">CAGE<br><span>FIGHTER</span></h1>
     <div class="menu">
-      <button class="primary big" id="career">Road to the Belt<small>${sub}</small></button>
+      <button class="primary big" id="career">Career<small>${sub}</small></button>
       <button class="big" id="go">Quick Fight<small>Any matchup, four difficulty levels</small></button>
       <button class="big" id="online">Online 1v1<small>Fight a real person · quick match or party code</small></button>
       <button class="big" id="ctl">How to Play<small>Controls, specials and tips</small></button>
@@ -1869,7 +2372,7 @@ function fighterCard(d, i, sel, cls) {
   </div>`;
 }
 function selectScreen() {
-  G.state = 'select'; G.mode = 'quick'; G.titleFight = false;
+  G.state = 'select'; G.mode = 'quick'; G.titleFight = false; G.def1 = G.def2 = null; G.fightLabel = null;
   if (!DIFF[G.diff]) G.diff = 'normal';
   show(`
     <h2>Choose your fighter</h2>
@@ -1897,7 +2400,7 @@ function togglePause() {
   if (G.paused) {
     hush();
     const pauseMenu = () => {
-      const forfeit = G.mode === 'career' && G.career && !(G.over && G.over.counted);
+      const forfeit = G.mode === 'career' && !!G.career?.fight && !(G.over && G.over.counted);
       show(`<h2>Paused</h2>${controlsHTML()}<button class="primary" id="res">Resume</button><button id="how">How to play</button><button id="snd">Sound: ${G.muted ? 'Off' : 'On'}</button><button id="quit">${forfeit ? 'Forfeit fight' : 'Quit fight'}</button>${forfeit ? '<p>Forfeiting counts as a loss on your record.</p>' : ''}`);
       $('#res').onclick = togglePause;
       $('#how').onclick = () => howTo(pauseMenu);
@@ -1906,7 +2409,7 @@ function togglePause() {
       qb.onclick = () => {
         if (forfeit && !qb.dataset.armed) { qb.dataset.armed = '1'; qb.textContent = 'Press again to forfeit'; return; }
         G.paused = false;
-        if (forfeit) { careerLoss(); saveCareer(); }
+        if (forfeit) careerAfterFight('loss', { forfeit: true });
         G.mode === 'career' ? careerScreen() : titleScreen();
       };
     };
@@ -1938,7 +2441,7 @@ function clone(v, memo) {
   return c;
 }
 // Settings and the player's own things: not part of a saved fight.
-const NOT_SAVED = new Set(['career', 'muted', 'showKeys', 'paused', 'mode', 'titleFight', 'diff', 'p1', 'p2', 'rounds', 'roundLen', 'demoT']);
+const NOT_SAVED = new Set(['career', 'muted', 'showKeys', 'paused', 'mode', 'titleFight', 'diff', 'p1', 'p2', 'rounds', 'roundLen', 'demoT', 'def1', 'def2', 'fightLabel', 'camHold']);
 const NET = {
   active: false, skip: false, D: 2, R: 24, me: 0, F: 0, K: 0, mid: null,
   inp: [new Map(), new Map()], hist: [], snaps: new Map(), pred: new Map(), sounds: new Map(), marks: new Map(), theirs: new Map(),
@@ -2445,7 +2948,7 @@ const Online = {
     this.room.setMeta({ busy: true, ready: false }); this.ready = false;
     G.mode = 'online'; G.titleFight = false; G.rounds = 3;
     G.roundLen = +new URLSearchParams(location.search).get('roundlen') || 90; // ?roundlen= is for tests
-    G.p1 = m.p1; G.p2 = m.p2;
+    G.p1 = m.p1; G.p2 = m.p2; G.def1 = G.def2 = null; G.fightLabel = null; // online: roster fighters only
     NET.start(m.seed, me, m.mid, m.d);
     newFight();
     if (new URLSearchParams(location.search).has('lowhealth')) G.f1.head = G.f2.head = 6; // tests: a knockout comes quickly
