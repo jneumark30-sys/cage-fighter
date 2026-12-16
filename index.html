@@ -1978,10 +1978,10 @@ function championCeremony() {
   Platform.happytime();
 }
 
-// ---------- career: make your own fighter and fight until you are too old ----------
+// ---------- career: make your own fighter and fight until you choose to retire (no age limit) ----------
 // One save (career.v2): who you are, stats and skills, age, money, where you train, the rankings of the league
 // you fight in, the fight offers on the table and what happened so far. Retired fighters go to the Hall of Fame.
-const CAREER_KEY = 'career.v2', HOF_KEY = 'career.hof', START_AGE = 20, RETIRE_AGE = 40;
+const CAREER_KEY = 'career.v2', HOF_KEY = 'career.hof', START_AGE = 20;
 const esc = s => String(s ?? '').replace(/[<>&"']/g, ch => `&#${ch.charCodeAt(0)};`);
 const cash = n => '$' + Math.round(n).toLocaleString('en-US');
 const feetIn = h => `${Math.floor(h / 12)}'${h % 12}"`;
@@ -2140,11 +2140,21 @@ function loadCareer() {
   // saves from 1.3 could train past the lower 1.4 limits
   for (const k of Object.keys(CAPS)) if (c.stats && c.stats[k] > CAPS[k]) c.stats[k] = CAPS[k];
   c.subs = c.subs || 0;
+  // 1.4.2 has no forced retirement: a career an older version ended at 40 carries on (and leaves the Hall of
+  // Fame until it really ends, so it isn't listed twice)
+  if (c.retired && c.retired.why === 'age') {
+    if (c.retired.saved) {
+      const hof = Platform.load(HOF_KEY, []), i = hof.findIndex(h => h.name === c.me.name && h.nick === c.me.nick && h.rec === recStr(c));
+      if (i >= 0) { hof.splice(i, 1); Platform.save(HOF_KEY, hof); }
+    }
+    c.retired = null; addLog(c, 'Back from retirement: there is no age limit any more.');
+    Platform.save(CAREER_KEY, c);
+  }
   return c;
 }
 function saveCareer() { Platform.save(CAREER_KEY, G.career); }
 
-/** Time passes: birthdays (ageing after 30) and, at 40, the end of the career. Returns what happened. */
+/** Time passes: birthdays (ageing after 30). There is no forced retirement. Returns what happened. */
 function advance(c, months) {
   const notes = [], before = Math.floor(careerAge(c));
   c.months += months;
@@ -2155,9 +2165,8 @@ function advance(c, months) {
     if (y >= 37) { s.speed -= .02; s.cardio -= .02; }
     for (const k of Object.keys(STATS)) s[k] = Math.max(k === 'chin' ? .3 : .5, s[k]);
     notes.push(y === 31 ? 'You turned 31: speed and cardio now slip a little every year.' : y === 34 ? 'You turned 34: power and chin are fading too, and training helps less.'
-      : y === 37 ? 'You turned 37: the decline is speeding up.' : y >= 38 && y < RETIRE_AGE ? `You turned ${y}: ${RETIRE_AGE - y} year${RETIRE_AGE - y > 1 ? 's' : ''} left before you must retire.` : `You turned ${y}.`);
+      : y === 37 ? 'You turned 37: the decline is speeding up.' : y === 40 ? 'You turned 40. There is no age limit: fight on as long as you like and retire when you choose.' : `You turned ${y}.`);
   }
-  if (careerAge(c) >= RETIRE_AGE && !c.retired) c.retired = { why: 'age' };
   for (const n of notes) addLog(c, n);
   return notes;
 }
@@ -2327,7 +2336,7 @@ function careerHub() {
       <p>Age ${Math.floor(a)} · ${cash(c.money)} · training in ${here.city}, ${here.name}</p>
       <p><b>${recStr(c)}</b> (${finishes(c)}) · ${rankName(i)} in the <b>${esc(TIERS[c.tier].name(c))}</b>${belts}${c.defenses ? ` · ${c.defenses} title defence${c.defenses > 1 ? 's' : ''}` : ''}</p>
       ${c.hurt ? `<p class="warn">Hurt: ${c.hurt} month${c.hurt > 1 ? 's' : ''} of rest to heal. Fighting hurt wears your chin down twice as fast.</p>` : ''}
-      ${a >= 37 ? `<p class="warn">${RETIRE_AGE - Math.floor(a)} year${RETIRE_AGE - Math.floor(a) > 1 ? 's' : ''} until you must retire.</p>` : ''}</div>
+      ${a >= 37 ? `<p class="warn">Your best years are behind you: every birthday costs some speed, cardio, power and chin. Retire whenever you choose.</p>` : ''}</div>
     <div class="cv-cols"><div>${bar('Speed', d.speed)}${bar('Power', d.power)}${bar('Chin', d.chin, .35)}${bar('Cardio', d.cardio)}${bar('Grapple', d.grapple)}${bar('Reach', d.reach)}</div>
       <div><div class="sk-title">Styles</div>${skills}</div></div>
     <div class="cv-acts">
@@ -2456,7 +2465,7 @@ function careerEnd() {
     hof.length = Math.min(hof.length, 10); Platform.save(HOF_KEY, hof);
     c.retired.saved = true; saveCareer();
   }
-  careerView(`<h2>${c.retired.why === 'age' ? `Retired at ${RETIRE_AGE}` : `Retired at ${Math.floor(careerAge(c))}`}</h2>
+  careerView(`<h2>Retired at ${Math.floor(careerAge(c))}</h2>
     <p><b>${esc(c.me.name)} "${esc(c.me.nick)}"</b>: ${recStr(c)} (${finishes(c)}) · ${c.belts.length ? c.belts.map(x => TIERS[x.t].title).join(', ') : 'no belts'} · earned ${cash(c.earned)}</p>
     <p>Legacy: <b class="gold">${title}</b> (${Math.round(score)} points)</p>
     <h3>Hall of Fame</h3><div class="ladder">${hof.map(h => `<div class="rung"><span class="rk">${esc(h.title)}</span><span class="nm">${esc(h.name)} <i>"${esc(h.nick)}" · ${esc(h.rec)} · ${h.belts} belt${h.belts === 1 ? '' : 's'}</i></span><span class="st">${h.age}</span></div>`).join('')}</div>
@@ -2475,7 +2484,7 @@ function careerCreate(draft) {
   G.career = null; G.mode = 'career';
   if (!draft) {
     G.def1 = myDraftDef(randomLook('dag'));
-    careerView(`<h2>New career: where do you start?</h2><p>You start at ${START_AGE} in your home country's league, already good at its style. Later you can fly anywhere to learn other styles. Your career lasts until you retire, at ${RETIRE_AGE} at the latest.</p>
+    careerView(`<h2>New career: where do you start?</h2><p>You start at ${START_AGE} in your home country's league, already good at its style. Later you can fly anywhere to learn other styles. Your career lasts until you choose to retire: there is no age limit, but after 30 age slowly wears you down.</p>
       <div class="grid cgrid">${Object.entries(COUNTRIES).map(([id, C]) => `<div class="card" data-c="${id}"><b>${C.name}</b><i>${SKILLS[C.skill].name}</i><small>${C.city} · gym: ${C.gym.map(s => STATS[s]).join(' & ')}</small></div>`).join('')}</div>
       <div><button id="c-back">Back</button></div>`);
     screen.querySelectorAll('[data-c]').forEach(el => el.onclick = () => careerCreate(randomLook(el.dataset.c)));
@@ -2592,7 +2601,7 @@ const howtoHTML = () => `
       <p>On your back, tap ${K('T', 'TD')} fast to escape (good grapplers sometimes sweep to the top), or hold ${K('Space', 'BLOCK')} to cover up. Mash ${K('T', 'TD')} to get out of a submission.</p></div>
     <div><h3>Winning</h3>
       <p>Win by KO, TKO or submission, or on the judges' scorecards when time runs out. Judges score each round 10-9 on damage, clean strikes, takedowns and control. A dominant round is 10-8.</p>
-      <p>In <b>Career</b>, make your own fighter, train, fly to other countries to learn their styles, and climb from your local league to the world title before you get too old.</p></div>
+      <p>In <b>Career</b>, make your own fighter, train, fly to other countries to learn their styles, and climb from your local league to the world title. There is no age limit: you retire when you choose.</p></div>
   </div>
   <h3>Controls</h3>${controlsHTML()}`;
 function howTo(back) {
