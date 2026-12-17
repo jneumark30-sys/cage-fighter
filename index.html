@@ -12,7 +12,7 @@
   canvas { display:block; width:100%; height:100%; }
   .overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(3,4,8,.55); }
   .overlay.hidden { display:none; }
-  .box { background:var(--panel); border:1px solid #2a2f3d; border-radius:14px; padding:clamp(12px,2.5vw,28px); max-width:94%; max-height:94%; overflow:auto; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  .box { background:var(--panel); border:1px solid #2a2f3d; border-radius:14px; padding:clamp(12px,2.5vw,28px); max-width:94%; max-height:94%; overflow:auto; scrollbar-width:thin; scrollbar-color:#3a4152 transparent; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.6); }
   h1 { margin:0 0 4px; font-size:clamp(30px,6vw,64px); letter-spacing:.06em; font-style:italic; font-weight:900; }
   h1 span { color:var(--accent); }
   h2 { margin:0 0 10px; font-size:clamp(18px,2.6vw,28px); }
@@ -33,6 +33,7 @@
   .card small { color:var(--muted); font-size:11px; }
   .stat { display:flex; align-items:center; gap:4px; font-size:10px; color:var(--muted); margin-top:2px; }
   .stat span { width:42px; }
+  .box::-webkit-scrollbar { width:8px; height:8px; } .box::-webkit-scrollbar-track { background:transparent; } .box::-webkit-scrollbar-thumb { background:#3a4152; border-radius:4px; }
   .stat div { flex:1; height:5px; background:#2a2f3d; border-radius:3px; overflow:hidden; }
   .stat div div { height:100%; background:var(--gold); }
   table { border-collapse:collapse; margin:6px auto; font-size:clamp(12px,1.5vw,15px); }
@@ -47,10 +48,13 @@
   .overlay.side { justify-content:flex-end; background:linear-gradient(270deg, rgba(3,4,8,.85), rgba(3,4,8,0) 55%); padding-right:4%; }
   .overlay.side .box { max-width:min(380px,44%); }
   .eyebrow { color:var(--gold); letter-spacing:.35em; font-weight:800; font-size:clamp(10px,1.3vw,13px); }
-  .logo { font-size:clamp(46px,10vw,118px); line-height:.86; margin:6px 0 4px; text-shadow:0 6px 30px rgba(230,57,70,.35); }
-  .menu { display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin-top:16px; }
-  button.big { display:flex; flex-direction:column; align-items:flex-start; min-width:min(330px,80vw); text-align:left; font-size:clamp(15px,2vw,20px); padding:12px 18px; }
-  button.big small { font-weight:500; font-size:clamp(11px,1.2vw,13px); opacity:.78; margin-top:2px; }
+  .logo { font-size:clamp(34px,min(10vw,12vh),118px); line-height:.86; margin:6px 0 4px; text-shadow:0 6px 30px rgba(230,57,70,.35); }
+  .menu { display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin-top:clamp(6px,2vh,16px); }
+  button.big { display:flex; flex-direction:column; align-items:flex-start; min-width:min(330px,80vw); text-align:left; font-size:clamp(14px,min(2vw,3.2vh),20px); padding:clamp(6px,1.7vh,12px) 18px; }
+  button.big small { font-weight:500; font-size:clamp(10px,min(1.2vw,2vh),13px); opacity:.78; margin-top:2px; }
+  @media (max-height:480px) { .menu button.big small { display:none; } }
+  .overlay.ghost .box { overflow:hidden; }
+  .ver { position:fixed; right:10px; bottom:6px; font-size:11px; color:var(--muted); opacity:.6; pointer-events:none; }
   .gold { color:var(--gold); }
   .badge { display:inline-block; background:linear-gradient(90deg,#8a5f10,#f4c542); color:#1a1205; font-weight:900; padding:4px 12px; border-radius:999px; margin:4px; font-size:12px; letter-spacing:.06em; text-transform:uppercase; }
   .ladder { display:flex; flex-direction:column; gap:6px; margin:10px auto; max-width:560px; }
@@ -860,8 +864,9 @@ function sweat(x, y, dir, dmg) {
 }
 function ring(x, y, color) { logFx('ring', [x, y, color]); G.rings.push({ x, y, r: 6, life: 18, color }); }
 const FX = { sparks, blood, sweat, ring };
-function callout(text, color, size = 44) { G.callouts.push({ text, color, size, t: 75 }); if (G.callouts.length > 2) G.callouts.shift(); }
-function addText(x, y, text, color, size = 16) { G.texts.push({ x: clamp(x, 80, W - 80), y, text, color, size, life: 55 }); }
+const VERSION = '1.5.0';
+function callout(text, color, size = 44) { if (G.state === 'title') return; G.callouts.push({ text, color, size, t: 75 }); if (G.callouts.length > 2) G.callouts.shift(); }
+function addText(x, y, text, color, size = 16) { if (G.state === 'title') return; G.texts.push({ x: clamp(x, 80, W - 80), y, text, color, size, life: 55 }); }
 function updateFx() {
   for (const p of G.parts) {
     p.x += p.vx; p.y += p.vy; p.vy += p.g; p.life--;
@@ -2609,6 +2614,18 @@ function howTo(back) {
   $('#back').onclick = back;
 }
 
+// The title menu is scaled down to fit the window, so it never needs a scrollbar (fonts differ between computers,
+// so CSS sizes alone can't promise a fit).
+function fitTitle() {
+  const box = screen.querySelector('.box'), fit = box && box.querySelector('.fit');
+  if (!fit || !screen.classList.contains('ghost')) return;
+  fit.style.zoom = '';
+  for (let i = 0; i < 4; i++) {
+    const r = Math.min(box.clientHeight / box.scrollHeight, box.clientWidth / box.scrollWidth);
+    if (r >= 1) break;
+    fit.style.zoom = Math.max(.4, (+fit.style.zoom || 1) * r * .98).toFixed(3);
+  }
+}
 function titleScreen() {
   hush();
   G.state = 'title'; G.mode = 'quick'; G.titleFight = false; G.over = null; G.paused = false;
@@ -2616,7 +2633,7 @@ function titleScreen() {
   const c = G.career;
   const sub = !c ? 'Make your fighter, train around the world, fight until you retire' : c.retired ? `${esc(c.me.name)} has retired · start a new career`
     : `${esc(c.me.name)} · age ${Math.floor(careerAge(c))} · ${recStr(c)} · ${rankName(meIdx(c))} in the ${esc(TIERS[c.tier].name(c))}`;
-  show(`<div class="eyebrow">MIXED MARTIAL ARTS</div>
+  show(`<div class="fit"><div class="eyebrow">MIXED MARTIAL ARTS</div>
     <h1 class="logo">CAGE<br><span>FIGHTER</span></h1>
     <div class="menu">
       <button class="primary big" id="career">Career<small>${sub}</small></button>
@@ -2624,7 +2641,8 @@ function titleScreen() {
       <button class="big" id="online">Online 1v1<small>Fight a real person · quick match or party code</small></button>
       <button class="big" id="ctl">How to Play<small>Controls, specials and tips</small></button>
       <button id="snd">Sound: ${G.muted ? 'Off' : 'On'}</button>
-    </div>`, 'ghost');
+    </div></div><div class="ver">v${VERSION}</div>`, 'ghost');
+  fitTitle();
   $('#career').onclick = careerScreen;
   $('#go').onclick = () => { G.mode = 'quick'; selectScreen(); };
   $('#online').onclick = () => Online.menu();
@@ -3031,6 +3049,20 @@ const Online = {
   // Party codes avoid look-alike characters (no 0/O, 1/I, 2/Z, 5/S, 6/G, 8/B, U/V).
   ALPHABET: 'ACDEFHJKLMNPQRTWXY3479',
   get hostPeer() { return this.members[0]?.peer ?? this.me?.peer; },
+  newCode() { return Array.from({ length: 5 }, () => this.ALPHABET[(Math.random() * this.ALPHABET.length) | 0]).join(''); },
+  /** A party code from an invite (CrazyGames link or friend list), or null if it isn't one. */
+  cleanCode(c) { c = typeof c === 'string' ? c.trim().toUpperCase() : ''; return /^[A-Z0-9]{5}$/.test(c) ? c : null; },
+  // What CrazyGames was last told about this room (so it isn't told the same thing on every redraw).
+  roomSent: null,
+  /** Tell CrazyGames which room the player is in and whether friends can join it: a party with a free place
+   *  is joinable (their "Invite friends" button and friend list then bring a friend straight here). */
+  syncRoom() {
+    if (!this.room) return;
+    const joinable = !!this.code && this.members.length < 2 && !NET.active;
+    const o = { roomId: this.roomName, isJoinable: joinable, ...(this.code ? { inviteParams: { party: this.code } } : {}) };
+    const sig = JSON.stringify(o);
+    if (sig !== this.roomSent) { this.roomSent = sig; Platform.updateRoom(o); }
+  },
   get isHost() { return this.hostPeer === this.me?.peer; },
   send(type, data) { this.room?.send({ type, ...data }); },
   menu(err) {
@@ -3044,7 +3076,7 @@ const Online = {
     const inp = $('#code');
     inp.oninput = () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); };
     $('#quick').onclick = () => this.join(null);
-    $('#party').onclick = () => this.join(Array.from({ length: 5 }, () => this.ALPHABET[(Math.random() * this.ALPHABET.length) | 0]).join(''));
+    $('#party').onclick = () => this.join(this.newCode());
     $('#join').onclick = () => inp.value.length === 5 ? this.join(inp.value, true) : inp.focus();
     $('#back').onclick = () => { this.leave(); titleScreen(); };
   },
@@ -3174,13 +3206,29 @@ const Online = {
       <h3>Your fighter</h3>
       <div class="grid" id="og">${ROSTER.map((d, i) => fighterCard(d, i, i === this.pick, 'sel')).join('')}</div>
       <p><b>${status}</b></p>
-      ${party && two && !away ? `<button class="primary" id="ready">${this.ready ? 'Not ready' : 'Ready'}</button>` : ''}<button id="leave">Leave</button>`);
+      ${party && two && !away ? `<button class="primary" id="ready">${this.ready ? 'Not ready' : 'Ready'}</button>` : ''}${party && !two && this.canInvite() ? `<button class="primary" id="invite">Copy invite link</button>` : ''}<button id="leave">Leave</button>`);
+    $('#invite')?.addEventListener('click', () => this.copyInvite($('#invite')));
     screen.querySelectorAll('#og .card').forEach(c => c.onclick = () => { this.pick = +c.dataset.i; this.room.setMeta({ pick: this.pick, name: ROSTER[this.pick].name }); this.me.pick = this.pick; this.showRoom(); });
     $('#ready')?.addEventListener('click', () => { this.ready = !this.ready; this.me.ready = this.ready; this.room.setMeta({ ready: this.ready }); this.showRoom(); });
     $('#leave').onclick = () => { this.leave(); this.menu(); };
+    this.syncRoom();
     clearTimeout(this.autoT);
     // The host starts the fight: a quick match after a few seconds, a party once both players are ready.
     if (two && this.isHost && !away && (party ? bothReady : true)) this.autoT = setTimeout(() => this.hostStart(), party ? 800 : 4000);
+  },
+  /** On CrazyGames: a link that opens the game straight into this party (shared through their SDK). */
+  canInvite() { return Platform.env === 'crazygames' || Platform.env === 'local'; },
+  async copyInvite(btn) {
+    const code = this.code, link = await Platform.inviteLink({ party: code });
+    if (!btn.isConnected || code !== this.code) return;
+    if (!link) { btn.textContent = 'Send your friend the code'; return; }
+    let copied = false;
+    try { await navigator.clipboard.writeText(link); copied = true; } catch (e) { /* no clipboard: show the link instead */ }
+    if (!btn.isConnected) return;
+    if (copied) { btn.textContent = 'Link copied ✓'; return; }
+    const inp = document.createElement('input');
+    inp.value = link; inp.readOnly = true; inp.style.cssText = 'width:min(420px,80vw);font:14px system-ui;margin:6px auto;display:block;padding:6px;border-radius:6px;border:1px solid #3a4152;background:#171b26;color:#fff';
+    btn.replaceWith(inp); inp.focus(); inp.select();
   },
   onMessage(m) {
     if (!m || typeof m !== 'object' || !this.me) return;
@@ -3218,12 +3266,14 @@ const Online = {
     G.roundLen = +new URLSearchParams(location.search).get('roundlen') || 90; // ?roundlen= is for tests
     G.p1 = m.p1; G.p2 = m.p2; G.def1 = G.def2 = null; G.fightLabel = null; // online: roster fighters only
     NET.start(m.seed, me, m.mid, m.d);
+    this.syncRoom(); // full and fighting: nobody can join
     newFight();
     if (new URLSearchParams(location.search).has('lowhealth')) G.f1.head = G.f2.head = 6; // tests: a knockout comes quickly
   },
   leave() {
     clearTimeout(this.autoT); clearInterval(this.pingT); clearTimeout(this.lonelyT);
     if (NET.active) NET.finish();
+    if (this.room) { Platform.leftRoom(); this.roomSent = null; }
     this.room?.close(); this.room = null; this.members = []; this.everyone = []; this.foe = null; this.shown = null; this.inRoom = false; this.ready = false;
   },
 };
@@ -3300,12 +3350,25 @@ async function boot() {
     } else if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
   });
   addEventListener('resize', fitCanvas);
+  addEventListener('resize', fitTitle);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTitle);
   fitCanvas();
   buildArena();
   buildVignette();
   G.career = loadCareer();
   titleScreen();
   Platform.loadingStop();
+  // CrazyGames: opened from a friend's invite (link or friend list) goes straight into their party; opened from
+  // the Multiplayer page (instant multiplayer) makes a new party, so friends can join right away.
+  const invited = Online.cleanCode(Platform.inviteParam('party'));
+  if (invited) Online.join(invited, true);
+  else if (Platform.isInstantMultiplayer()) Online.join(Online.newCode());
+  // Already playing when a friend's invite is accepted: join them (not in the middle of an online fight).
+  Platform.onJoinRoom(p => {
+    const c = Online.cleanCode(p && p.party);
+    if (!c || NET.active || (Online.room && c === Online.code)) return;
+    hush(); G.paused = false; Online.join(c, true);
+  });
   let last = performance.now(), acc = 0;
   function advance(now) {
     acc += Math.min(100, Math.max(0, now - last)); last = now;

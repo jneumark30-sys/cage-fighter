@@ -271,6 +271,43 @@
     record('page-guards');
   }
 
+  // ---------- multiplayer: CrazyGames rooms, invites and instant multiplayer ----------
+  // The room data (updateRoom/leftRoom) drives CrazyGames' own "Invite friends" button and friend joining.
+  // Older SDKs without it fall back to the (deprecated) invite button. Off CrazyGames these do nothing.
+  function sdkGame() { return sdkUsable() && sdk() && sdk().game ? sdk().game : null; }
+  function isInstantMultiplayer() {
+    var g = sdkGame(); if (!g) return false;
+    return !!safe(function () { return g.isInstantMultiplayer || g.isInstantJoin; }, 'isInstantMultiplayer');
+  }
+  function inviteParam(k) {
+    var g = sdkGame(); if (!g) return null;
+    var v = safe(function () { return typeof g.getInviteParam === 'function' ? g.getInviteParam(k) : (g.inviteParams || {})[k]; }, 'getInviteParam');
+    return v == null ? null : String(v);
+  }
+  function onJoinRoom(fn) {
+    var g = sdkGame(); if (!g || typeof g.addJoinRoomListener !== 'function') return;
+    safe(function () { g.addJoinRoomListener(function (p) { record('join-room'); try { fn(p || {}); } catch (e) { record('join-room-error', String(e && e.message)); } }); }, 'addJoinRoomListener');
+  }
+  function updateRoom(o) {
+    var g = sdkGame(); if (!g) return;
+    record('room', JSON.stringify(o));
+    if (typeof g.updateRoom === 'function') { safe(function () { g.updateRoom(o); }, 'updateRoom'); return; }
+    if (o.isJoinable === true && typeof g.showInviteButton === 'function') safe(function () { g.showInviteButton(o.inviteParams || {}); }, 'showInviteButton');
+    else if (o.isJoinable === false && typeof g.hideInviteButton === 'function') safe(function () { g.hideInviteButton(); }, 'hideInviteButton');
+  }
+  function leftRoom() {
+    var g = sdkGame(); if (!g) return;
+    record('room-left');
+    if (typeof g.leftRoom === 'function') safe(function () { g.leftRoom(); }, 'leftRoom');
+    else if (typeof g.hideInviteButton === 'function') safe(function () { g.hideInviteButton(); }, 'hideInviteButton');
+  }
+  /** A CrazyGames link that opens the game with these invite parameters, or null off CrazyGames. */
+  function inviteLink(params) {
+    var g = sdkGame(); if (!g || typeof g.inviteLink !== 'function') return Promise.resolve(null);
+    return withTimeout(Promise.resolve(safe(function () { return g.inviteLink(params); }, 'inviteLink')), 3000)
+      .then(function (l) { return l ? String(l) : null; }, function () { record('sdk-error', 'inviteLink timeout'); return null; });
+  }
+
   global.Platform = {
     VERSION: VERSION,
     init: init,
@@ -283,6 +320,8 @@
     midgameAd: midgameAd, rewardedAd: rewardedAd, adsAvailable: adsAvailable,
     device: device, locale: locale, systemInfo: systemInfo, username: username,
     installPageGuards: installPageGuards,
+    isInstantMultiplayer: isInstantMultiplayer, inviteParam: inviteParam, onJoinRoom: onJoinRoom,
+    updateRoom: updateRoom, leftRoom: leftRoom, inviteLink: inviteLink,
     _log: log
   };
 })(typeof window !== 'undefined' ? window : this);
