@@ -1,5 +1,5 @@
 /*!
- * Game Studio platform adapter v1.1.0
+ * Game Studio platform adapter v1.2.0
  * One API for every platform. On CrazyGames it drives the CrazyGames HTML5 SDK v3; everywhere else it falls back
  * to plain browser behaviour (localStorage, no ads). Games never call a platform SDK directly.
  * API checked against https://docs.crazygames.com/sdk/ (2026-12-15).
@@ -19,7 +19,7 @@
  */
 (function (global) {
   'use strict';
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var qs = new URLSearchParams(global.location ? global.location.search : '');
   var DEBUG = qs.get('platformDebug') === '1';
 
@@ -31,7 +31,7 @@
   var userMuted = false;
   var platformMuted = qs.get('muteAudio') === 'true';
   var adMuted = false;
-  var adInProgress = false;
+  var adInProgress = false, adWaiting = false; // on the screen or about to be; asked for and not answered yet
   var muteListeners = [];
   var log = [];                        // event log, read by tools/qa.mjs as evidence
 
@@ -66,6 +66,19 @@
     removeItem: function (k) { delete memoryStore[k]; try { global.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   };
 
+  // The package loads the SDK with <script async>, so a slow or silent SDK server can't leave the page black.
+  // Wait here until it is ready, has failed, or time is up (then the game runs without it).
+  function waitForSdk(ms) {
+    var tag = global.document && document.querySelector('script[src*="crazygames-sdk"]');
+    if (sdk() || !tag || global.__sdkFailed) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var t0 = Date.now(), iv = setInterval(function () {
+        var late = Date.now() - t0 > ms;
+        if (sdk() || global.__sdkFailed || late) { clearInterval(iv); if (late) record('sdk-late'); resolve(); }
+      }, 25);
+    });
+  }
+
   // ---------- init ----------
   function init(opts) {
     if (initPromise) return initPromise;
@@ -73,8 +86,11 @@
     if (opts.namespace) namespace = String(opts.namespace);
     userMuted = local.getItem(namespace + ':__muted') === '1';
     initPromise = (async function () {
+      // Opened from a folder on someone's computer: never on CrazyGames, so don't wait for its script (it takes 7 seconds to say so).
+      var file = !!global.location && global.location.protocol === 'file:';
+      if (!file) await waitForSdk(opts.sdkWaitMs || 6000);
       var s = sdk();
-      if (!s || typeof s.init !== 'function') {
+      if (file || !s || typeof s.init !== 'function') {
         env = 'standalone';
       } else {
         try {
@@ -187,22 +203,37 @@
   // ---------- ads (only through the platform SDK; resolve quickly everywhere else) ----------
   function requestAd(type) {
     return new Promise(function (resolve) {
-      if (!sdkUsable() || adInProgress) { resolve({ shown: false, reason: adInProgress ? 'busy' : env }); return; }
-      adInProgress = true;
+      if (!sdkUsable() || adWaiting) { resolve({ shown: false, reason: adWaiting ? 'busy' : env }); return; }
+      adInProgress = adWaiting = true;
       var wasPlaying = playing;
-      var settled = false;
+      var settled = false, over = false, timer = 0;
       record('ad-request', type);
-      function finish(shown, reason) {
-        if (settled) return; settled = true;
+      // The game goes on after this long, even if the SDK never answers.
+      function limit(ms, fn) { clearTimeout(timer); timer = setTimeout(fn, ms); }
+      function answer(shown, reason) {
+        if (settled) return; settled = true; clearTimeout(timer);
         adInProgress = false;
-        if (adMuted) { adMuted = false; emitMute(); }
-        if (wasPlaying) gameplayStart();
         record('ad-end', { type: type, shown: shown, reason: reason });
         resolve({ shown: shown, reason: reason });
       }
+      /** The ad is off the screen (or there was none). Also cleans up after an ad that came after the game had gone on. */
+      function finish(shown, reason) {
+        if (over) return; over = true; clearTimeout(timer);
+        adInProgress = adWaiting = false;
+        if (adMuted) { adMuted = false; emitMute(); }
+        if (wasPlaying) gameplayStart();
+        answer(shown, reason);
+      }
+      // No answer at all: go on, and ask for no other ad until this one is answered (it would only wait again).
+      limit(12000, function () { answer(false, 'timeout'); });
       try {
         sdk().ad.requestAd(type, {
-          adStarted: function () { gameplayStop(); adMuted = true; emitMute(); record('ad-started', type); },
+          adStarted: function () {
+            if (over) return;
+            limit(180000, function () { finish(false, 'timeout'); }); // on the screen, but its end is never told
+            if (settled) { wasPlaying = playing; adInProgress = true; } // it came late, over the next fight
+            gameplayStop(); adMuted = true; emitMute(); record('ad-started', type);
+          },
           adFinished: function () { finish(true, 'finished'); },
           // Always pass adError: without it the SDK calls adFinished on failure (a free reward).
           adError: function (err) { finish(false, (err && err.code) || 'error'); }
@@ -317,7 +348,7 @@
     loadingStart: loadingStart, loadingStop: loadingStop, happytime: happytime,
     isMuted: isMuted, isUserMuted: isUserMuted, setUserMuted: setUserMuted, onMuteChange: onMuteChange, attachAudio: attachAudio,
     storage: storage, save: save, load: load,
-    midgameAd: midgameAd, rewardedAd: rewardedAd, adsAvailable: adsAvailable,
+    midgameAd: midgameAd, rewardedAd: rewardedAd, adsAvailable: adsAvailable, get adOn() { return adMuted; },
     device: device, locale: locale, systemInfo: systemInfo, username: username,
     installPageGuards: installPageGuards,
     isInstantMultiplayer: isInstantMultiplayer, inviteParam: inviteParam, onJoinRoom: onJoinRoom,

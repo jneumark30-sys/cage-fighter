@@ -1,7 +1,7 @@
 # Cage Fighter
 
-A 2D mixed martial arts fighting game that runs in the browser. Fight the computer in a career, or play
-one-on-one online against a friend.
+A 2D mixed martial arts fighting game that runs in the browser. Fight the computer in a career, share one
+keyboard with a friend (**2 Players**), or play one-on-one online.
 
 **Play: https://jneumark30-sys.github.io/cage-fighter/**
 
